@@ -1,0 +1,229 @@
+/* JetBrains Mono: bundled woff2 files from the official release (OFL-1.1, see assets/fonts/OFL.txt) */
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("./assets/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: italic;
+  font-weight: 400;
+  font-display: block;
+  src: url("./assets/fonts/JetBrainsMono-Italic.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url("./assets/fonts/JetBrainsMono-Bold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: italic;
+  font-weight: 700;
+  font-display: block;
+  src: url("./assets/fonts/JetBrainsMono-BoldItalic.woff2") format("woff2");
+}
+
+/*
+ * Theme: Catppuccin Mocha. Phase 6 (theme.ts) will overwrite these variables
+ * at runtime from the JSON themes, so nothing else should hardcode colours.
+ */
+:root {
+  --bg: #1e1e2e;
+  --fg: #cdd6f4;
+  --accent: #b4befe;
+  --cursor: #f5e0dc;
+  --selection: #45475a;
+  --dim: #6c7086;
+
+  --ansi-0: #45475a;
+  --ansi-1: #f38ba8;
+  --ansi-2: #a6e3a1;
+  --ansi-3: #f9e2af;
+  --ansi-4: #89b4fa;
+  --ansi-5: #f5c2e7;
+  --ansi-6: #94e2d5;
+  --ansi-7: #bac2de;
+  --ansi-8: #585b70;
+  --ansi-9: #f38ba8;
+  --ansi-10: #a6e3a1;
+  --ansi-11: #f9e2af;
+  --ansi-12: #89b4fa;
+  --ansi-13: #f5c2e7;
+  --ansi-14: #94e2d5;
+  --ansi-15: #a6adc8;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  /* The window is transparent with the blur behind it; an opaque page would hide it. */
+  background: transparent;
+}
+
+body {
+  font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 14px;
+  color: var(--fg);
+  color-scheme: dark;
+}
+
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  position: relative;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+
+/* The xterm box fills the Phase 1 container. */
+#app > .xterm {
+  height: 100%;
+}
+
+#app,
+.xterm,
+.xterm-viewport,
+.xterm-screen,
+.xterm-rows {
+  background-color: transparent !important;
+}
+
+/* Thin themed scrollbar for xterm. */
+.xterm-viewport {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dim) 70%, transparent) transparent;
+}
+.xterm .xterm-scrollable-element > .scrollbar {
+  background: transparent !important;
+  width: 6px !important;
+}
+.xterm .xterm-scrollable-element > .scrollbar > .slider {
+  background: color-mix(in srgb, var(--dim) 70%, transparent) !important;
+  border-radius: 3px !important;
+}
+.xterm .xterm-scrollable-element > .scrollbar > .slider:hover {
+  background: var(--accent) !important;
+}
+
+/* Invisible resize handles on edges and corners. */
+.resize-handle {
+  position: absolute;
+  z-index: 10;
+  background: transparent;
+}
+
+/* Tab and pane containers must fill and never collapse to zero. */
+.tab {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pane {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Flex parents must not refuse to shrink below content size. */
+.tab > *,
+.pane > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Shell picker overlay. */
+.shell-picker-backdrop .shell-item.selected {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+/* Tab bar: shown only when 2+ tabs. */
+#tabbar {
+  flex: none;
+  position: relative;
+  height: 28px;
+  z-index: 50;
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  border-bottom: 1px solid var(--accent);
+  display: none;
+}
+
+#panes {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+#footer {
+  flex: none;
+  height: 18px;
+  line-height: 18px;
+  margin-top: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  background: transparent;
+}
+.tab-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  display: flex;
+  z-index: 50;
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  border-bottom: 1px solid var(--accent);
+  overflow-x: auto;
+}
+.tab-bar:empty {
+  display: none;
+}
+.tab-item {
+  flex: 0 0 auto;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: pointer;
+  white-space: nowrap;
+  border-right: 1px solid var(--dim);
+}
+.tab-item.active {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: bold;
+}
+.tab-item:hover:not(.active) {
+  background: color-mix(in srgb, var(--dim) 30%, transparent);
+}
