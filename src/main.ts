@@ -228,12 +228,6 @@ function getActivePane(): Pane | null {
   return activeTab.panes.get(activeTab.activePaneId) ?? null;
 }
 
-export function setActiveTab(tab: Tab): void {
-  activeTab = tab;
-}
-
-export { tabs, activeTab, activeTab as activeTabRef, shells, shellPicker, getActivePane, createTab, closeTab, updateTabBar };
-
 function focusActive(): void {
   getActivePane()?.term.focus();
 }

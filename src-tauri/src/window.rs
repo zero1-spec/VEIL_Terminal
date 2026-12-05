@@ -49,7 +49,7 @@ pub fn win_start_resize(window: Window, direction: String) -> Result<(), String>
 }
 
 #[cfg(target_os = "windows")]
-use window_vibrancy::{apply_acrylic, clear_acrylic};
+use window_vibrancy::{apply_blur, clear_blur};
 
 #[cfg(target_os = "windows")]
 #[link(name = "dwmapi")]
@@ -135,21 +135,19 @@ pub fn win_set_blur(window: Window, enabled: bool, alpha: Option<u8>) -> Result<
     {
         let hwnd = window.hwnd().map_err(|err| err.to_string())?.0 as isize;
         set_corners_round(hwnd);
+        // Turn off any DWM system backdrop (1 = DWMSBT_NONE): it draws its own tint
+        // that the transparency slider cannot change.
+        if windows_build() >= 22621 {
+            set_backdrop(hwnd, 1);
+        }
         if enabled {
-            // EXPERIMENT: easy to restore
-            // if windows_build() >= 22621 && set_backdrop(hwnd, 3) {
-            //     return Ok(());
-            // }
-            if windows_build() >= 22621 {
-                set_backdrop(hwnd, 1);
-            }
+            // Not apply_acrylic: on build 22523+ window-vibrancy switches it to the DWM
+            // backdrop and ignores the tint. apply_blur keeps the tint, so the slider's
+            // alpha reaches the window on Windows 10 1809+ and Windows 11.
             let tint = (24, 24, 37, alpha.unwrap_or(110));
-            apply_acrylic(&window, Some(tint)).map_err(|err| err.to_string())?;
+            apply_blur(&window, Some(tint)).map_err(|err| err.to_string())?;
         } else {
-            if windows_build() >= 22621 {
-                set_backdrop(hwnd, 1);
-            }
-            let _ = clear_acrylic(&window);
+            let _ = clear_blur(&window);
         }
     }
     Ok(())
