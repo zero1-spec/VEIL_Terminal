@@ -85,9 +85,9 @@ body {
   overflow: hidden;
   position: relative;
   padding: 12px;
-  border: 1px solid var(--accent);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  border: var(--border-w, 1px) solid var(--accent);
+  border-radius: var(--radius, 12px);
+  background: color-mix(in srgb, var(--bg) calc(var(--bg-alpha, 55) * 1%), transparent);
 }
 
 /* The xterm box fills the Phase 1 container. */

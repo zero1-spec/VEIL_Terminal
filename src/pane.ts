@@ -84,7 +84,8 @@ export function createPane(parent: HTMLElement): Pane {
         event.code === "Minus" ||
         event.code === "NumpadSubtract" ||
         event.code === "Digit0" ||
-        event.code === "Numpad0"
+        event.code === "Numpad0" ||
+        event.code === "Comma"
       ) {
         return false;
       }

@@ -74,6 +74,7 @@ function buildContent(): HTMLElement {
         ["Ctrl+0", "Reset font"],
         ["Ctrl+Shift+P", "Command palette"],
         ["Ctrl+Shift+P", "Command palette"],
+        ["Ctrl+,", "settings"],
       ],
     ],
     [

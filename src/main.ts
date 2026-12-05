@@ -14,6 +14,14 @@ import { initTheme, cycleTheme, buildXtermTheme, getTheme } from "./themes";
 import { handleTabShortcut, setTabActions } from "./tabs";
 import { toggleHelp, isHelpOpen, setHelpOnClose } from "./help";
 import { togglePalette, isPaletteOpen, setPaletteCommands, setPaletteOnClose } from "./palette";
+import {
+  loadSettings,
+  applySettings,
+  toggleSettings,
+  isSettingsOpen,
+  setSettingsOnClose,
+  setBlurCallback,
+} from "./settings";
 
 function applyNextTheme(): void {
   try {
@@ -264,10 +272,11 @@ setTabActions({
   goTo: (index) => {
     if (tabs[index]) switchToTab(tabs[index]);
   },
-  pickerOpen: () => shellPicker !== null || isHelpOpen() || isPaletteOpen(),
+  pickerOpen: () => shellPicker !== null || isHelpOpen() || isPaletteOpen() || isSettingsOpen(),
 });
 setHelpOnClose(() => focusActive());
 setPaletteOnClose(() => focusActive());
+setSettingsOnClose(() => focusActive());
 setPaletteCommands(() => {
   const shellCmds = shells.map((shell) => ({
     id: `shell.new.${shell.id}`,
@@ -292,6 +301,7 @@ setPaletteCommands(() => {
     { id: "win.minimize", title: "Minimize", hint: "Ctrl+Shift+M", run: () => { try { invoke("win_minimize"); } catch (err) { console.error(err); } } },
     { id: "win.quit", title: "Quit Veil", hint: "Ctrl+Shift+Q", run: () => { try { invoke("win_close"); } catch (err) { console.error(err); } } },
     { id: "help.show", title: "Show help", hint: "F1", run: () => toggleHelp() },
+    { id: "settings.open", title: "Open settings", hint: "Ctrl+,", run: () => toggleSettings() },
   ];
 });
 
@@ -615,6 +625,10 @@ function isAppShortcut(event: KeyboardEvent): boolean {
       return true;
     }
   }
+  // Ctrl+, : open/close settings.
+  if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.code === "Comma") {
+    return true;
+  }
   return false;
 }
 
@@ -670,12 +684,30 @@ window.addEventListener(
       return;
     }
     if (shellPicker) return; // While picker is open, keys go to the picker.
-    if (event.code === "F1" && event.type === "keydown" && !event.repeat) {
+    if (
+      event.code === "F1" &&
+      event.type === "keydown" &&
+      !event.repeat &&
+      !isSettingsOpen()
+    ) {
       event.preventDefault();
       toggleHelp();
       return;
     }
-    if (isHelpOpen() || isPaletteOpen()) return;
+    if (
+      event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      event.code === "Comma" &&
+      event.type === "keydown" &&
+      !event.repeat
+    ) {
+      event.preventDefault();
+      toggleSettings();
+      return;
+    }
+    if (isHelpOpen() || isPaletteOpen() || isSettingsOpen()) return;
     if (!isAppShortcut(event)) return;
     event.preventDefault();
     if (event.ctrlKey && !event.altKey && !event.metaKey && event.type === "keydown") {
@@ -1000,6 +1032,14 @@ document.fonts.ready.then(async () => {
       console.error("failed to list shells:", err);
       shells = [];
     }
+
+    // Apply saved look settings before the first tab is created.
+    applySettings(loadSettings());
+
+    // Wire up the blur setting.
+    const saved = loadSettings();
+    setBlurCallback((enabled, opacity) => invoke("win_set_blur", { enabled, alpha: Math.round(opacity * 2.55) }).catch(console.error));
+    invoke("win_set_blur", { enabled: saved.blur, alpha: Math.round(saved.opacity * 2.55) }).catch(console.error);
 
     // Create initial tab with default shell.
     const tab = await createTab();
