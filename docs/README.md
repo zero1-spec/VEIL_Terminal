@@ -1,11 +1,22 @@
 # Docs
 
-Place the two project screenshots (referenced by `README.md`) in this folder:
-- `docs/screenshot.png` — tab and tmux-style bottom status bar
-- `docs/screenshot2.png` — tiling splits in another theme
+Images used in the main [README](../README.md):
 
-To take clean screenshots:
-1. Run `npm run tauri dev` (or the built app).
-2. Capture a single-pane/tab view with the tmux-style status bar as `docs/screenshot.png`.
-3. Open a split pane (`Ctrl+Shift+D`) and switch theme (`Ctrl+Shift+Y`), then capture `docs/screenshot2.png`.
-4. Use `Win+Shift+S` (Window snip) to capture the Veil window cleanly.
+| File | Shows |
+|---|---|
+| `screenshot.png` | Veil window with tabs and the tmux-style status bar |
+| `tilt-veil.png` | Veil window |
+| `veil-tools.png` | `veiltop`, `veilclock` and `veilwave` together in split panes |
+| `veiltop.png` | `veiltop` system monitor |
+| `veilclock.png` | `veilclock` pixel clock |
+| `veilwave.png` | `veilwave` audio visualizer |
+
+## How to take a screenshot
+
+1. Run `npm run tauri dev` (or the installed app).
+2. Open two tabs and one split (`Ctrl+Shift+T`, `Ctrl+Shift+D`), and run a few commands.
+3. Press `Win + Shift + S` and select the Veil window.
+4. Save the image in this folder with a short name without spaces (for example `my-theme.png`).
+5. Add it to the main README with `<img src="docs/my-theme.png" alt="..." width="48%">`.
+
+Check each image before you commit it: remove or blur your username, PC name, IP address and anything private.

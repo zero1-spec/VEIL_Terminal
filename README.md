@@ -10,7 +10,7 @@ A fast, keyboard-driven, Linux-inspired tiling terminal for Windows 10 & 11.
 
 <p align="center">
   <img src="docs/screenshot.png" alt="Veil terminal with tmux-style status bar" width="48%">
-  <img src="docs/screenshot2.png" alt="Veil tiling splits and themes" width="48%">
+  <img src="docs/tilt-veil.png" alt="Veil terminal window" width="48%">
 </p>
 
 ## Features
@@ -85,12 +85,22 @@ Installers are output to `src-tauri/target/release/bundle/nsis/` and `src-tauri/
 
 Type a tool name in PowerShell, PowerShell 7, Command Prompt, or Git Bash (or launch from `Ctrl+Shift+P`). With **Linux aliases** enabled in Settings → Tools, `neofetch`, `fastfetch` (if real `fastfetch` is not installed), `peaclock`, `cava`, and `htop` also work unless a real installed program of that name is already on `PATH`.
 
+<p align="center">
+  <img src="docs/veil-tools.png" alt="veiltop, veilclock and veilwave running in Veil split panes" width="90%">
+</p>
+
 | Tool | Description | Keys / Flags |
 |---|---|---|
 | `veilfetch` | Fast native system-info CLI (`%LOCALAPPDATA%\Veil\veilfetch.json`) | `--config <file>`, `--logo <veil\|windows\|small\|none\|custom>`, `--no-logo`, `--help` |
 | `veilclock` | Pixel-digit clock, timer, stopwatch | `q`/`Esc` quit, `m` mode, `Space` start/pause, `r` reset, `s` seconds, `h` 12/24h, `↑`/`↓` timer minutes |
 | `veilwave` | Live WASAPI loopback audio visualizer (32–96 bands) | `q`/`Esc` quit, `↑`/`↓` sensitivity, `←`/`→` bar count, `c` colour style |
 | `veiltop` | System monitor (per-core CPU, MEM, SWP, processes) | `q`/`Esc` quit, `↑`/`↓` select, `/` filter, `c`/`m`/`p`/`n` sort, `F9`/`k` kill (with confirm) |
+
+<p align="center">
+  <img src="docs/veiltop.png" alt="veiltop system monitor" width="32%">
+  <img src="docs/veilclock.png" alt="veilclock pixel clock" width="32%">
+  <img src="docs/veilwave.png" alt="veilwave audio visualizer" width="32%">
+</p>
 
 ## System info (`veilfetch` & `fastfetch`) *(experimental)*
 
