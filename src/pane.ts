@@ -1,5 +1,5 @@
 // Pane lifecycle: one xterm terminal + one PTY, with full disposal.
-import { Terminal } from "@xterm/xterm";
+import { Terminal, IMarker, IDecoration } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { invoke } from "@tauri-apps/api/core";
 import { buildXtermTheme, getCurrentTheme, getTheme } from "./themes";
@@ -14,6 +14,7 @@ export interface Pane {
   shellId: string | null;
   unlisten: (() => void)[];
   opened: boolean;
+  onDataDispose?: { dispose: () => void };
   cleanup?: () => void;
 }
 
@@ -23,6 +24,8 @@ export interface PaneHooks {
   onCommandStart?: (pane: Pane) => void;
   onCommandEnd?: (pane: Pane, exitCode: number) => void;
   onCwdChange?: (pane: Pane, cwd: string) => void;
+  onLaunchTool?: (pane: Pane, tool: string) => void;
+  getLogoUrl?: () => Promise<string | null>;
 }
 
 let paneHooks: PaneHooks = {};
@@ -67,6 +70,7 @@ export function createPane(parent: HTMLElement): Pane {
     fontSize,
     cursorStyle,
     cursorBlink,
+    allowProposedApi: true,
     allowTransparency: true,
     scrollback: 10000,
     smoothScrollDuration: 80,
@@ -85,6 +89,16 @@ export function createPane(parent: HTMLElement): Pane {
 
   const unlisten: (() => void)[] = [];
   let glowTimer: number | null = null;
+  const logoDecorations: { marker: IMarker; decoration: IDecoration }[] = [];
+  const MAX_LOGO_DECORATIONS = 8;
+
+  const clearLogoDecorations = () => {
+    while (logoDecorations.length > 0) {
+      const item = logoDecorations.pop()!;
+      item.decoration.dispose();
+      item.marker.dispose();
+    }
+  };
 
   const updateCursorGlow = () => {
     if (!pane.opened || term.rows <= 0) return;
@@ -128,6 +142,71 @@ export function createPane(parent: HTMLElement): Pane {
     }
     return false;
   });
+  // Clear logo decorations when the terminal buffer is cleared (clear / Ctrl+L / reset).
+  term.parser.registerCsiHandler({ final: "J" }, (params) => {
+    if (params[0] === 2 || params[0] === 3) {
+      clearLogoDecorations();
+    }
+    return false;
+  });
+  term.parser.registerEscHandler({ final: "c" }, () => {
+    clearLogoDecorations();
+    return false;
+  });
+
+  term.parser.registerOscHandler(777, (data) => {
+    if (data.startsWith("veil;logo;")) {
+      const parts = data.split(";");
+      const cols = Math.max(16, Math.min(60, parseInt(parts[2] ?? "28", 10) || 28));
+      const rows = Math.max(4, Math.min(30, parseInt(parts[3] ?? "14", 10) || 14));
+      const marker = term.registerMarker(0);
+      if (marker) {
+        const decoration = term.registerDecoration({
+          marker,
+          x: 0,
+          width: cols,
+          height: rows,
+          layer: "top",
+        });
+        if (decoration) {
+          decoration.onRender((el) => {
+            el.style.pointerEvents = "none";
+            if (el.childElementCount === 0) {
+              const img = document.createElement("img");
+              Object.assign(img.style, {
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                display: "block",
+                pointerEvents: "none",
+              });
+              el.appendChild(img);
+              paneHooks.getLogoUrl?.().then((url) => {
+                if (url && img.isConnected) {
+                  img.src = url;
+                }
+              }).catch(() => {});
+            }
+          });
+          logoDecorations.push({ marker, decoration });
+          while (logoDecorations.length > MAX_LOGO_DECORATIONS) {
+            const oldest = logoDecorations.shift()!;
+            oldest.decoration.dispose();
+            oldest.marker.dispose();
+          }
+        } else {
+          marker.dispose();
+        }
+      }
+      return true;
+    }
+    if (data.startsWith("veil;")) {
+      const tool = data.slice(5).trim();
+      if (tool) paneHooks.onLaunchTool?.(pane, tool);
+      return true;
+    }
+    return false;
+  });
 
   // Capture app shortcuts in this terminal so they never reach the shell.
   term.attachCustomKeyEventHandler((event: KeyboardEvent) => {
@@ -138,6 +217,7 @@ export function createPane(parent: HTMLElement): Pane {
     // Clipboard: Ctrl+C copies when text is selected (otherwise sends SIGINT), Ctrl+Shift+C copies.
     if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "KeyC") {
       if (event.shiftKey || term.hasSelection()) {
+        event.preventDefault();
         if (event.type === "keydown" && !event.repeat && term.hasSelection()) {
           navigator.clipboard.writeText(term.getSelection()).catch(console.error);
           if (!event.shiftKey) term.clearSelection();
@@ -147,8 +227,9 @@ export function createPane(parent: HTMLElement): Pane {
       return true;
     }
 
-    // Clipboard: Ctrl+V / Ctrl+Shift+V pastes (including multi-line via term.paste).
+    // Clipboard: Ctrl+V / Ctrl+Shift+V pastes once (preventDefault stops native browser paste event).
     if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "KeyV") {
+      event.preventDefault();
       if (event.type === "keydown") {
         navigator.clipboard.readText().then((text) => {
           if (text) term.paste(text);
@@ -225,6 +306,7 @@ export function createPane(parent: HTMLElement): Pane {
   resizeObserver.observe(container);
 
   pane.cleanup = () => {
+    clearLogoDecorations();
     resizeObserver.disconnect();
     if (resizeTimer !== null) {
       window.clearTimeout(resizeTimer);
@@ -248,6 +330,8 @@ export function openPane(pane: Pane): void {
 
 export function disposePane(pane: Pane): void {
   pane.cleanup?.();
+  pane.onDataDispose?.dispose();
+  pane.onDataDispose = undefined;
   if (pane.ptyId !== null) {
     const id = pane.ptyId;
     pane.ptyId = null;

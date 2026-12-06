@@ -8,8 +8,8 @@
 
 **Stack (from `package.json`, `Cargo.toml`, `tauri.conf.json`):**
 - **Frontend:** TypeScript ~6.0.3, Vite ^8.0.16, `@xterm/xterm` ^6.0.0, `@xterm/addon-fit` ^0.11.0, `@xterm/addon-webgl` ^0.19.0, `@tauri-apps/api` ^2, `@tauri-apps/plugin-opener` ^2. Plain DOM — no React/Vue.
-- **Backend (Rust, edition 2024):** `tauri` 2, `tauri-build` 2, `tauri-plugin-opener` 2, `tauri-runtime` 2, `serde` / `serde_json`, `portable-pty` 0.9.
-- **Build status:** `npm run build` (`tsc && vite build`) passes (0 errors, 30 modules); `cargo check` passes (0 warnings).
+- **Backend (Rust, edition 2024):** `tauri` 2, `tauri-build` 2, `tauri-plugin-opener` 2, `tauri-runtime` 2, `serde` / `serde_json`, `portable-pty` 0.9, `sysinfo` 0.33, `cpal` 0.15, `rustfft` 6.2.
+- **Build status:** `npm run build` (`tsc && vite build`) passes (0 errors, 33 modules); `cargo check` and `cargo clippy` pass (0 warnings).
 
 ## 2. Feature Status
 
@@ -24,7 +24,9 @@
 | Tabs & tmux status bar | Code exists, builds | `tabs.ts` has zero imports (shortcut handler only); tab/pane state lives in `main.ts`. Tabs render in `statusbar.ts` (`#statusbar` bottom powerline bar with shell pill, clickable tabs, cwd, exit code/duration, clock). Not GUI-tested. |
 | Tiling-WM split panes | Code exists, builds | `layout.ts` (`splitPane`, `closePane`, `getNeighbourPane`, `setActivePane`, `6px` gaps/dividers with `1px` line, `1px` active/dim pane borders); `styles.css` dims inactive panes to `68%`. Wired to `Ctrl+Shift+D/E/W` and `Ctrl+Alt+Arrows`. Not GUI-tested. |
 | Search, palette, settings, help | Code exists, builds | `search.ts` (`Ctrl+Shift+H`, `Enter`/`Shift+Enter`, `Esc`/toggle), `palette.ts` (`Ctrl+Shift+P`), `settings.ts` (`Ctrl+,`: Theme, Atmosphere, Border thickness, Cursor style/blink, Motion, Reset), `help.ts` (`F1`). Not GUI-tested. |
-| Bundle / installer | Configured | `tauri.conf.json` configures NSIS & MSI targets (`icons/` present). Release installer not built. |
+| Built-in tools (`veilfetch`, `veilclock`, `veilwave`, `veiltop`) | Code exists, builds | `src/bin/veilfetch.rs` (`[[bin]]` sharing `sysinfo`, `%LOCALAPPDATA%\Veil\veilfetch.json`, real `logo.png` OSC `777;veil;logo;<cols>;<rows>` + `VEIL_TERM=1` check + `logo.ansi` fallback, `NO_COLOR` & narrow/pipe handling); `src/logo.ts` PNG crop/encode + `"art"` fallback; `pane.ts` xterm `registerMarker`/`registerDecoration` (capped at 8, disposed on clear/dispose). Shims in `src-tauri/resources/shims/` injected into `pty_spawn` `PATH` with `\\?\` stripped. Not GUI-tested. |
+| Fastfetch integration | Code exists, builds | `fastfetch.rs` (`detect_fastfetch`, `install_fastfetch`, `write_fastfetch_config` to `%LOCALAPPDATA%\Veil\fastfetch.jsonc`). Settings UI + startup run per new tab. Not GUI-tested. |
+| Bundle / installer | Configured | `tauri.conf.json` configures NSIS & MSI targets (`icons/` present, `resources/shims/**/*` bundled). Release installer not built. |
 
 ## 3. File Map
 
@@ -36,7 +38,8 @@
 - `src/statusbar.ts` (120 lines) — tmux/powerline bottom status bar (`#statusbar`).
 - `src/backdrop.ts` (235 lines) — `#ink-backdrop` 30 fps canvas aurora + film grain with 300 ms theme cross-fade.
 - `src/search.ts` (165 lines) — Zero-dependency scrollback search overlay (`Ctrl+Shift+H`).
-- `src/settings.ts` (358 lines) — Settings panel (`Ctrl+,`, `veil:settings` localStorage). Zero imports.
+- `src/settings.ts` — Settings panel (`Ctrl+,`, Look/Terminal/Tools/System info, `veil:settings` localStorage). Zero imports.
+- `src/logo.ts` — Canvas image-to-ANSI converter (`colour` half-blocks, `ascii`, `mono`, bg removal, brightness/contrast/invert, DOM preview).
 - `src/palette.ts` (248 lines) — Command palette (`Ctrl+Shift+P`).
 - `src/help.ts` (173 lines) — Shortcut help overlay (`F1`). Zero imports.
 - `src/themes.ts` (104 lines) — 6 themes (`src/themes/*.json`), `buildXtermTheme` (always `"rgba(0,0,0,0)"`), CSS variables, `veil:theme` persistence.

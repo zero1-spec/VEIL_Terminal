@@ -22,7 +22,9 @@ A fast, keyboard-driven, Linux-inspired tiling terminal for Windows 10 & 11.
 - **Tiling-WM split panes** *(experimental)*: horizontal/vertical splits with `6px` gaps, `1px` active/inactive borders, and inactive pane dimming (`68%`).
 - **6 built-in themes**: Catppuccin Mocha, Everforest, Nord, Tokyo Night, Gruvbox, and Rose Pine, with 300 ms backdrop cross-fade and `localStorage` persistence.
 - **Scrollback search** *(experimental)*: zero-dependency buffer search (`Ctrl+Shift+H`) with `Enter` / `Shift+Enter` navigation.
-- **Command palette, shell picker, settings & help**: `Ctrl+Shift+P` palette, `Ctrl+Shift+S` shell picker, `Ctrl+,` settings (`Theme`, `Atmosphere`, `Border thickness`, `Cursor style`, `Cursor blink`, `Motion`), and `F1` help overlay.
+- **Built-in terminal tools** *(experimental — not yet GUI-tested)*: `veilfetch` (fast native system-info CLI), `veilclock` (pixel clock/timer/stopwatch), `veilwave` (WASAPI loopback audio visualizer), and `veiltop` (system & process monitor), plus optional `neofetch`/`fastfetch`/`peaclock`/`cava`/`htop` aliases.
+- **Fastfetch integration** *(experimental)*: auto-detects or installs `fastfetch` via `winget`, manages `%LOCALAPPDATA%\Veil\fastfetch.jsonc` without touching `~/.config/fastfetch/`, and supports startup preview per new tab.
+- **Command palette, shell picker, settings & help**: `Ctrl+Shift+P` palette, `Ctrl+Shift+S` shell picker, `Ctrl+,` settings (Look, Terminal, Tools, Fastfetch), and `F1` help overlay.
 - **Terminal copy/paste** *(experimental)*: `Ctrl+C` copies when text is selected (otherwise sends `SIGINT`), `Ctrl+V` / `Ctrl+Shift+V` pastes single- or multi-line text.
 
 > Note: Features marked *experimental* compile and build cleanly, but have not yet been verified in a live GUI session.
@@ -30,7 +32,7 @@ A fast, keyboard-driven, Linux-inspired tiling terminal for Windows 10 & 11.
 ## Install
 
 Download an installer from [GitHub Releases](https://github.com/zero1-spec/VEIL_Terminal/releases/latest):
-- **NSIS `.exe`** (per-user install, no admin rights required) — download `Veil_0.1.0_x64-setup.exe`
+- **NSIS `.exe`** (per-user install, no admin rights required) — download `Veil_0.2.0_x64-setup.exe`
 - **`.msi`** installer
 
 Because the installers are currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*: click **More info**, then **Run anyway**.
@@ -79,6 +81,21 @@ Installers are output to `src-tauri/target/release/bundle/nsis/` and `src-tauri/
 | `Ctrl+V` / `Ctrl+Shift+V` | Paste from clipboard |
 | `F1` | Toggle help overlay (`Esc` closes) |
 
+## Built-in tools *(experimental)*
+
+Type a tool name in PowerShell, PowerShell 7, Command Prompt, or Git Bash (or launch from `Ctrl+Shift+P`). With **Linux aliases** enabled in Settings → Tools, `neofetch`, `fastfetch` (if real `fastfetch` is not installed), `peaclock`, `cava`, and `htop` also work unless a real installed program of that name is already on `PATH`.
+
+| Tool | Description | Keys / Flags |
+|---|---|---|
+| `veilfetch` | Fast native system-info CLI (`%LOCALAPPDATA%\Veil\veilfetch.json`) | `--config <file>`, `--logo <veil\|windows\|small\|none\|custom>`, `--no-logo`, `--help` |
+| `veilclock` | Pixel-digit clock, timer, stopwatch | `q`/`Esc` quit, `m` mode, `Space` start/pause, `r` reset, `s` seconds, `h` 12/24h, `↑`/`↓` timer minutes |
+| `veilwave` | Live WASAPI loopback audio visualizer (32–96 bands) | `q`/`Esc` quit, `↑`/`↓` sensitivity, `←`/`→` bar count, `c` colour style |
+| `veiltop` | System monitor (per-core CPU, MEM, SWP, processes) | `q`/`Esc` quit, `↑`/`↓` select, `/` filter, `c`/`m`/`p`/`n` sort, `F9`/`k` kill (with confirm) |
+
+## System info (`veilfetch` & `fastfetch`) *(experimental)*
+
+Open Settings (`Ctrl+,`) → **System info** to choose the engine (`veilfetch (built-in)` default, or `fastfetch`), configure logo (including **Custom image** PNG/JPG/WebP saved as `%LOCALAPPDATA%\Veil\logo.png` with crop/rounded corners and rendered inline via xterm.js decorations, or `"art"` text fallback in `logo.ansi`), position, modules, separator, and key style, toggle **Run on startup & tabs**, or click **Preview**. When `fastfetch` is selected, Veil detects it (`PATH`, Scoop, WinGet) or offers `Install with winget` (`Fastfetch-cli.Fastfetch`) and writes its managed config to `%LOCALAPPDATA%\Veil\fastfetch.jsonc` without touching `~/.config/fastfetch/`.
+
 ## Shell support
 
 | Shell | Command | Notes |
@@ -122,7 +139,9 @@ veil/
 │  ├─ statusbar.ts               # tmux/powerline bottom status bar
 │  ├─ backdrop.ts                # 30 fps ink aurora + film grain canvas
 │  ├─ search.ts                  # scrollback search overlay (Ctrl+Shift+H)
-│  ├─ settings.ts                # look & cursor settings panel (Ctrl+,)
+│  ├─ settings.ts                # Look, Terminal, Tools & System info settings (Ctrl+,)
+│  ├─ logo.ts                    # Canvas image-to-ANSI converter for custom logos
+│  ├─ tools/                     # built-in veilclock, veilwave, veiltop overlays
 │  ├─ palette.ts                 # command palette (Ctrl+Shift+P)
 │  ├─ help.ts                    # shortcut help overlay (F1)
 │  ├─ themes.ts                  # theme loader & CSS variable applier
@@ -132,14 +151,22 @@ veil/
 └─ src-tauri/                    # Rust backend (Tauri 2, edition 2024)
    ├─ src/main.rs                # Windows entry point
    ├─ src/lib.rs                 # Tauri builder, invoke handler, startup corner rounding
-   ├─ src/pty.rs                 # pty_spawn, pty_write, pty_resize, pty_kill
+   ├─ src/bin/veilfetch.rs       # built-in veilfetch system-info console binary
+   ├─ src/pty.rs                 # pty_spawn (shim PATH + env), write, resize, kill
    ├─ src/shells.rs              # async list_shells detector
+   ├─ src/audio.rs               # WASAPI loopback + rustfft for veilwave
+   ├─ src/sysmon.rs              # sysinfo snapshot + kill for veiltop
+   ├─ src/fastfetch.rs           # fastfetch detect, winget install, JSONC writer
+   ├─ resources/shims/           # bundled .cmd / sh launchers & aliases
    └─ src/window.rs              # win_* commands & DWM rounded corners
 ```
 
 ## Known limitations & roadmap
 
-- Many interactive UI features (ink backdrop, tmux status bar, tiling splits, scrollback search, clipboard copy/paste) are not yet GUI-verified on Windows 11 — see [TEST.md](TEST.md) and [BUGS.md](BUGS.md).
+- **Custom image logos:** Real PNG logos (`%LOCALAPPDATA%\Veil\logo.png`) render only inside Veil (`VEIL_TERM=1`), are not supported in WSL tabs, and fall back to the built-in `veil` logo when piped, narrow, or with `NO_COLOR`. The user is responsible for the copyright of any image they select.
+- **WSL tabs:** Built-in tools (`veilfetch`, `veilclock`, `veilwave`, `veiltop`) and Windows `fastfetch` shims are not supported inside WSL tabs in v0.2.
+- **Exclusive-mode audio:** `veilwave` uses WASAPI loopback on the default Windows output device and cannot capture audio from apps using exclusive-mode WASAPI.
+- Many interactive UI features are not yet GUI-verified on Windows 11 — see [TEST.md](TEST.md) and [BUGS.md](BUGS.md).
 - Planned: GUI verification pass, installer artwork, and signed releases.
 
 ## Contributing
@@ -152,6 +179,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 - [xterm.js](https://xtermjs.org/) (`@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-webgl`)
 - [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL OFL 1.1, see `src/assets/fonts/OFL.txt`)
 - Color palettes: Catppuccin Mocha, Everforest, Nord, Tokyo Night, Gruvbox, Rose Pine
+- `veilfetch` is written from scratch; inspired by fastfetch and neofetch. No code copied.
 
 ## License
 

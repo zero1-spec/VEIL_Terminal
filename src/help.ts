@@ -77,6 +77,7 @@ function buildContent(): HTMLElement {
         ["Ctrl+Shift+H", "Toggle scrollback search"],
         ["Enter / Shift+Enter", "Next / previous search match"],
         ["Esc (in search)", "Close search"],
+        ["veilfetch / veilclock / veilwave / veiltop", "Built-in tools (run in shell or Ctrl+Shift+P)"],
         ["Ctrl+Shift+P", "Command palette"],
         ["Ctrl+,", "Settings"],
       ],

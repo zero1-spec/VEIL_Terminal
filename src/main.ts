@@ -15,6 +15,10 @@ import { initTheme, cycleTheme, applyTheme, buildXtermTheme, getCurrentTheme, ge
 import { initBackdrop, setBackdropOptions, notifyBackdropThemeChange } from "./backdrop";
 import { createStatusBar } from "./statusbar";
 import { openSearch, isSearchOpen, setSearchHooks } from "./search";
+import { openVeilClock } from "./tools/veilclock";
+import { openVeilWave } from "./tools/veilwave";
+import { openVeilTop } from "./tools/veiltop";
+import { loadImageFile, convertImageToLogo, convertImageToPng } from "./logo";
 import { handleTabShortcut, setTabActions } from "./tabs";
 import { toggleHelp, isHelpOpen, setHelpOnClose } from "./help";
 import { togglePalette, isPaletteOpen, setPaletteCommands, setPaletteOnClose } from "./palette";
@@ -27,6 +31,12 @@ import {
   setBackdropCallback,
   setCursorCallback,
   setThemeHandlers,
+  setVeilfetchSyncCallback,
+  setFastfetchSyncCallback,
+  setFastfetchActions,
+  setCustomLogoActions,
+  VeilfetchSettings,
+  FastfetchSettings,
 } from "./settings";
 
 function applyThemeByName(name: string): void {
@@ -39,6 +49,7 @@ function applyThemeByName(name: string): void {
   });
   getCurrentWindow().setBackgroundColor(nextTheme.bg).catch(console.error);
   notifyBackdropThemeChange();
+  syncVeilfetchConfig(loadSettings().veilfetch);
 }
 
 function applyNextTheme(): void {
@@ -57,12 +68,9 @@ function stepTab(delta: number): void {
 }
 
 function createTabWithShell(shell: ShellInfo): void {
-  createTab().then((tab) => {
+  createTab(shell).then((tab) => {
     if (!tab) return;
     setActivePane(tab, tab.activePaneId!);
-    const pane = tab.panes.get(tab.activePaneId!)!;
-    spawnShellInPane(pane, shell.program, shell.args);
-    pane.shellId = shell.id;
   }).catch((e) => showFatal(String(e)));
 }
 
@@ -124,12 +132,9 @@ function openShellPicker() {
       if ((clickEvent as any).shiftKey) {
         replaceActivePaneShell(shell.id);
       } else {
-        const tab = await createTab();
+        const tab = await createTab(shell);
         if (!tab) return;
         setActivePane(tab, tab.activePaneId!);
-        const pane = tab.panes.get(tab.activePaneId!)!;
-        spawnShellInPane(pane, shell.program, shell.args);
-        pane.shellId = shell.id;
       }
       closeShellPicker();
     });
@@ -239,6 +244,111 @@ function updateStatusBar(): void {
   });
 }
 
+const activeTools = new Map<string, () => void>();
+
+function launchToolInPane(pane: Pane, tool: string): void {
+  activeTools.get(pane.id)?.();
+  const onClose = () => {
+    activeTools.delete(pane.id);
+    pane.term.focus();
+  };
+  if (tool === "veilclock") {
+    activeTools.set(pane.id, openVeilClock(pane.container, onClose));
+  } else if (tool === "veilwave") {
+    activeTools.set(pane.id, openVeilWave(pane.container, () => loadSettings().motion, onClose));
+  } else if (tool === "veiltop") {
+    activeTools.set(pane.id, openVeilTop(pane.container, onClose));
+  } else {
+    pane.term.write(`\r\n\x1b[31m[veil] unknown launcher target: ${tool}\x1b[0m\r\n`);
+  }
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return [180, 190, 254];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function syncVeilfetchConfig(vf: VeilfetchSettings): void {
+  const t = getTheme(getCurrentTheme());
+  const fontSize = parseInt(localStorage.getItem("veil:fontSize") ?? "", 10);
+  const cfg = {
+    logo: vf.logo,
+    position: vf.position,
+    modules: vf.modules,
+    separator: vf.separator,
+    keyStyle: vf.keyStyle,
+    followTheme: vf.followTheme,
+    theme: t
+      ? {
+          name: t.name,
+          accent: hexToRgb(t.accent),
+          ping: hexToRgb(t.ping),
+          fg: hexToRgb(t.fg),
+          dim: hexToRgb(t.dim),
+        }
+      : {},
+    font: `JetBrains Mono ${Number.isFinite(fontSize) ? fontSize : 14}pt`,
+    customLogoCols: vf.customLogo.width,
+    customLogoRows: vf.customLogo.rows,
+    customLogoStyle: vf.customLogo.style,
+  };
+  invoke("write_veilfetch_config", { configJson: JSON.stringify(cfg, null, 2) }).catch(console.error);
+}
+
+async function syncFastfetchConfig(ff: FastfetchSettings): Promise<void> {
+  let logoObj: Record<string, string> =
+    ff.logo === "none"
+      ? { type: "none" }
+      : ff.logo === "auto"
+        ? { type: "auto" }
+        : ff.logo === "small"
+          ? { type: "small" }
+          : { type: "builtin", source: ff.logo };
+  if (ff.logo === "custom") {
+    const customPath = await invoke<string | null>("get_custom_logo_path").catch(() => null);
+    logoObj = customPath ? { type: "file", source: customPath } : { type: "auto" };
+  }
+  const cfg = {
+    $schema: "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+    logo: logoObj,
+    display: {
+      separator: ff.separator,
+      color: {
+        keys: "cyan",
+        title: "magenta",
+      },
+      key: {
+        type: ff.keyStyle,
+      },
+    },
+    modules: ["title", "separator", ...ff.modules, "break", "colors"],
+  };
+  invoke("write_fastfetch_config", { configJson: JSON.stringify(cfg, null, 2) }).catch(console.error);
+}
+
+let cachedLogoUrl: string | null = null;
+
+async function getCachedLogoUrl(): Promise<string | null> {
+  if (cachedLogoUrl) return cachedLogoUrl;
+  try {
+    const buf = await invoke<ArrayBuffer>("load_custom_logo_png");
+    const blob = new Blob([buf], { type: "image/png" });
+    cachedLogoUrl = URL.createObjectURL(blob);
+    return cachedLogoUrl;
+  } catch {
+    return null;
+  }
+}
+
+function invalidateCachedLogoUrl(): void {
+  if (cachedLogoUrl) {
+    URL.revokeObjectURL(cachedLogoUrl);
+    cachedLogoUrl = null;
+  }
+}
+
 setPaneHooks({
   onCommandStart: () => {
     cmdStartTime = performance.now();
@@ -257,6 +367,10 @@ setPaneHooks({
     currentFolder = base;
     updateStatusBar();
   },
+  onLaunchTool: (pane, tool) => {
+    launchToolInPane(pane, tool);
+  },
+  getLogoUrl: getCachedLogoUrl,
 });
 
 // --- Tab / pane state ---
@@ -351,21 +465,50 @@ setPaletteCommands(() => {
     { id: "win.fullscreen", title: "Toggle fullscreen", hint: "F11", run: () => { try { invoke("win_fullscreen"); } catch (err) { console.error(err); } } },
     { id: "win.minimize", title: "Minimize", hint: "Ctrl+Shift+M", run: () => { try { invoke("win_minimize"); } catch (err) { console.error(err); } } },
     { id: "win.quit", title: "Quit Veil", hint: "Ctrl+Shift+Q", run: () => { try { invoke("win_close"); } catch (err) { console.error(err); } } },
+    { id: "tool.veilfetch", title: "veilfetch (System Info)", hint: "tool", run: () => { const p = getActivePane(); if (p?.ptyId) invoke("pty_write", { id: p.ptyId, data: "veilfetch\r" }).catch(console.error); } },
+    { id: "tool.veilclock", title: "veilclock (Clock / Timer / Stopwatch)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilclock"); } },
+    { id: "tool.veilwave", title: "veilwave (Audio Visualizer)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilwave"); } },
+    { id: "tool.veiltop", title: "veiltop (System Monitor)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veiltop"); } },
     { id: "search.scrollback", title: "Search scrollback", hint: "Ctrl+Shift+H", run: () => openSearch() },
     { id: "help.show", title: "Show help", hint: "F1", run: () => toggleHelp() },
     { id: "settings.open", title: "Open settings", hint: "Ctrl+,", run: () => toggleSettings() },
   ];
 });
 
-async function spawnShellInPane(pane: Pane, program: string | null, args: string[] | null): Promise<void> {
+async function spawnShellInPane(
+  pane: Pane,
+  program: string | null,
+  args: string[] | null,
+  isNewTab = false
+): Promise<void> {
   // Generate the pty id on the frontend so we can register listeners before spawning.
   // This prevents losing shell output that is emitted before the frontend starts listening.
   const id = crypto.randomUUID();
+
+  const settingsNow = loadSettings();
+  let startupFetchPending =
+    isNewTab &&
+    settingsNow.runAtStartup &&
+    !(program ?? "").toLowerCase().includes("wsl");
+  let startupSettleTimer: number | null = null;
 
   // Await listener registration BEFORE spawning so early shell output is never lost.
   const [unlistenOut, unlistenExit] = await Promise.all([
     listen<number[]>(`pty-output-${id}`, (event: Event<number[]>) => {
       pane.term.write(new Uint8Array(event.payload));
+      if (startupFetchPending) {
+        // Wait for the initial prompt output to settle (~250ms quiet) before running.
+        if (startupSettleTimer !== null) window.clearTimeout(startupSettleTimer);
+        startupSettleTimer = window.setTimeout(() => {
+          startupSettleTimer = null;
+          if (!startupFetchPending) return;
+          startupFetchPending = false;
+          const cmd = settingsNow.fetchEngine === "fastfetch" ? "fastfetch\r" : "veilfetch\r";
+          if (pane.ptyId === id) {
+            invoke("pty_write", { id, data: cmd }).catch(console.error);
+          }
+        }, 250);
+      }
     }),
     listen(`pty-exit-${id}`, (_event: Event<unknown>) => {
       pane.ptyId = null;
@@ -383,12 +526,15 @@ async function spawnShellInPane(pane: Pane, program: string | null, args: string
       rows: pane.term.rows,
       program,
       args,
+      linuxAliases: settingsNow.linuxAliases,
+      useVeilFastfetch: settingsNow.fastfetch.useVeilConfig,
     });
     pane.ptyId = id;
     ptyIdToPane.set(id, pane);
 
-    // Forward keystrokes to the shell.
-    pane.term.onData((data) => {
+    // Forward keystrokes to the shell (dispose any prior listener first).
+    pane.onDataDispose?.dispose();
+    pane.onDataDispose = pane.term.onData((data) => {
       if (pane.ptyId !== null) {
         invoke("pty_write", { id: pane.ptyId, data }).catch(console.error);
       }
@@ -417,6 +563,7 @@ function closePaneById(tab: Tab, paneId: string): void {
   if (!pane) return;
   const result = closePane(tab, paneId);
   if (result === "tab-closed") return;
+  activeTools.get(pane.id)?.();
   disposePane(pane);
   setActivePane(tab, tab.activePaneId!);
   const tabRef = tab;
@@ -433,7 +580,7 @@ function closePaneById(tab: Tab, paneId: string): void {
   });
 }
 
-async function createTab(): Promise<Tab | null> {
+async function createTab(shellOverride?: ShellInfo): Promise<Tab | null> {
   if (creatingTab) return null;
   creatingTab = true;
   let tab: Tab | null = null;
@@ -463,13 +610,15 @@ async function createTab(): Promise<Tab | null> {
 
     // (f) + (g) register pty listeners, then pty_spawn with fitted cols/rows
     const saved = localStorage.getItem("veil:shell");
-    const defaultShell = shells.find((s) => s.id === saved)
-      ?? shells.find((s) => s.id === "powershell")
-      ?? shells[0];
+    const defaultShell =
+      shellOverride ??
+      (shells.find((s) => s.id === saved)
+        ?? shells.find((s) => s.id === "powershell")
+        ?? shells[0]);
 
     if (defaultShell) {
       pane.shellId = defaultShell.id;
-      spawnShellInPane(pane, defaultShell.program, defaultShell.args);
+      spawnShellInPane(pane, defaultShell.program, defaultShell.args, true);
     }
 
     // (i) term.focus()
@@ -518,9 +667,7 @@ async function closeTab(tabId: string): Promise<void> {
   if (tabs.length === 0) {
     // No tabs left: kill pty and close the window.
     tab.panes.forEach((pane) => {
-      if (pane.ptyId !== null) {
-        invoke("pty_kill", { id: pane.ptyId }).catch(console.error);
-      }
+      activeTools.get(pane.id)?.();
       disposePane(pane);
     });
     tab.container.remove();
@@ -530,11 +677,9 @@ async function closeTab(tabId: string): Promise<void> {
     return;
   }
 
-  // Otherwise: invoke pty_kill, term.dispose(), container.remove().
+  // Otherwise: dispose pane (kills pty, cleans tool/listeners, removes container).
   tab.panes.forEach((pane) => {
-    if (pane.ptyId !== null) {
-      invoke("pty_kill", { id: pane.ptyId }).catch(console.error);
-    }
+    activeTools.get(pane.id)?.();
     disposePane(pane);
   });
   tab.container.remove();
@@ -569,7 +714,11 @@ function replaceActivePaneShell(shellId: string): void {
   const shell = shells.find((s) => s.id === shellId);
   if (!shell) return;
 
-  // Kill current shell.
+  // Unlisten and kill current shell before spawning replacement.
+  pane.onDataDispose?.dispose();
+  pane.onDataDispose = undefined;
+  pane.unlisten.forEach((u) => u());
+  pane.unlisten = [];
   if (pane.ptyId !== null) {
     invoke("pty_kill", { id: pane.ptyId }).catch(console.error);
     ptyIdToPane.delete(pane.ptyId);
@@ -876,16 +1025,10 @@ window.addEventListener(
             replaceActivePaneShell(shellId);
           } else {
             // Enter: open in a new tab.
-            const tab = await createTab();
+            const shell = shells.find((s) => s.id === shellId);
+            const tab = await createTab(shell);
             if (!tab) return;
             setActivePane(tab, tab.activePaneId!);
-            // Spawn the selected shell in the new pane.
-            const shell = shells.find((s) => s.id === shellId);
-            if (shell) {
-              const pane = tab.panes.get(tab.activePaneId!)!;
-              spawnShellInPane(pane, shell.program, shell.args);
-              pane.shellId = shell.id;
-            }
           }
         }
       }
@@ -900,12 +1043,9 @@ window.addEventListener(
         if (event.shiftKey) {
           replaceActivePaneShell(shell.id);
         } else {
-          const tab = await createTab();
+          const tab = await createTab(shell);
           if (!tab) return;
           setActivePane(tab, tab.activePaneId!);
-          const pane = tab.panes.get(tab.activePaneId!)!;
-          spawnShellInPane(pane, shell.program, shell.args);
-          pane.shellId = shell.id;
         }
       }
       return;
@@ -1090,6 +1230,89 @@ document.fonts.ready.then(async () => {
           p.term.options.cursorBlink = blink;
         });
       });
+    });
+    let lastLoadedImg: HTMLImageElement | null = null;
+    let lastPreviewUrl: string | null = null;
+    const renderRealOrArt = async (
+      img: HTMLImageElement,
+      opts: VeilfetchSettings["customLogo"],
+      previewTarget: HTMLElement
+    ) => {
+      if (opts.style === "art") {
+        const rendered = convertImageToLogo(img, {
+          width: opts.width,
+          style: opts.artStyle,
+          removeBg: opts.removeBg,
+          brightness: opts.brightness,
+          contrast: opts.contrast,
+          invert: opts.invert,
+        });
+        rendered.renderPreview(previewTarget);
+        await invoke("save_custom_logo", { ansi: rendered.ansi });
+      } else {
+        const res = await convertImageToPng(img, {
+          width: opts.width,
+          cropX: opts.cropX,
+          cropY: opts.cropY,
+          rounded: opts.rounded,
+        });
+        opts.rows = res.rows;
+        if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
+        lastPreviewUrl = res.previewUrl;
+        const previewImg = document.createElement("img");
+        previewImg.src = res.previewUrl;
+        Object.assign(previewImg.style, {
+          maxWidth: "160px",
+          maxHeight: "120px",
+          borderRadius: opts.rounded ? "10px" : "0",
+          display: "block",
+          border: "1px solid var(--selection)",
+        });
+        previewTarget.replaceChildren(previewImg);
+        invalidateCachedLogoUrl();
+        await invoke("save_custom_logo_png", { bytes: Array.from(res.pngBytes) });
+      }
+    };
+
+    setCustomLogoActions({
+      processFile: async (file, opts, previewTarget) => {
+        const img = await loadImageFile(file);
+        lastLoadedImg = img;
+        await renderRealOrArt(img, opts, previewTarget);
+      },
+      reprocess: async (opts, previewTarget) => {
+        if (!lastLoadedImg) return false;
+        await renderRealOrArt(lastLoadedImg, opts, previewTarget);
+        return true;
+      },
+      clear: async () => {
+        lastLoadedImg = null;
+        if (lastPreviewUrl) {
+          URL.revokeObjectURL(lastPreviewUrl);
+          lastPreviewUrl = null;
+        }
+        invalidateCachedLogoUrl();
+        await invoke("clear_custom_logo_png");
+        await invoke("clear_custom_logo");
+      },
+      hasSaved: async () =>
+        (await invoke<boolean>("has_custom_logo_png")) ||
+        (await invoke<string | null>("get_custom_logo_path")) !== null,
+    });
+    setVeilfetchSyncCallback(syncVeilfetchConfig);
+    setFastfetchSyncCallback((ff) => {
+      void syncFastfetchConfig(ff);
+    });
+    setFastfetchActions({
+      detect: () => invoke<string | null>("detect_fastfetch"),
+      install: () => invoke<string>("install_fastfetch"),
+      preview: (engine) => {
+        const p = getActivePane();
+        if (p?.ptyId) {
+          const cmd = engine === "fastfetch" ? "fastfetch\r" : "veilfetch\r";
+          invoke("pty_write", { id: p.ptyId, data: cmd }).catch(console.error);
+        }
+      },
     });
     setThemeHandlers({
       list: () => THEME_ORDER,

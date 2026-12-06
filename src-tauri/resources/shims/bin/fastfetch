@@ -1,0 +1,17 @@
+#!/bin/sh
+if [ -z "$VEIL_FASTFETCH_BIN" ]; then
+  if [ "$VEIL_ALIAS_FASTFETCH" = "1" ]; then
+    exec veilfetch.exe "$@"
+  fi
+  echo "fastfetch not found. Open Veil Settings (Ctrl+,) -> Fastfetch/Veilfetch to install." >&2
+  exit 1
+fi
+if [ -n "$VEIL_FASTFETCH_CONFIG" ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      -c|--config|--config=*) exec "$VEIL_FASTFETCH_BIN" "$@" ;;
+    esac
+  done
+  exec "$VEIL_FASTFETCH_BIN" --config "$VEIL_FASTFETCH_CONFIG" "$@"
+fi
+exec "$VEIL_FASTFETCH_BIN" "$@"
