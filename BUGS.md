@@ -18,7 +18,7 @@ Build evidence:
 | A7 | Low | `src/main.ts`, `src/help.ts` | `pickerOpen()` omitted `isSearchOpen()`, command palette omitted `Search scrollback (Ctrl+Shift+H)`, and `help.ts` lacked copy/paste rows. | Fixed (build passes, not GUI-tested) |
 | A9 | High | `src-tauri/src/pty.rs`, `resources/shims/` | Tauri `resource_dir()` returned a `\\?\` verbatim path, breaking `.cmd` shims in `cmd.exe`/`powershell.exe`; shims also spawned `powershell.exe` slowly. | Fixed (`strip_verbatim_prefix` + zero-PowerShell `<NUL set /p` `.cmd` shims; not GUI-tested) |
 | A10 | High | `src/pane.ts`, `src/main.ts` | `Ctrl+V` pasted twice (missing `event.preventDefault()`, so native `paste` also fired); shell-picker new tabs spawned twice on the same pane (`onData` attached twice -> doubled keys). | Fixed (`event.preventDefault()` on `Ctrl+V`, `createTab(shellOverride)` single spawn, `onDataDispose`; not GUI-tested) |
-| A11 | Low | `src/settings.ts`, `src/main.ts` | Settings UI duplicated Veilfetch/Fastfetch sections, and `runAtStartup` ran on first output chunk instead of waiting for prompt settle. | Fixed (merged into `System info` section, 250 ms output-settle debounce; not GUI-tested) |
+| B14 | High | `tauri.conf.json`, `pty.rs` | `veilfetch.exe` not bundled in installer; PATH used current_exe_dir which lacked binary in installed build. | Fixed (externalBin + beforeBuildCommand + clear error; not GUI-tested) |
 
 ## Previously Fixed
 - **B1, B3, B4:** Fixed (`npm run build` passes; `tabs.ts` has no imports and tab state lives only in `main.ts`; key auto-repeat works).

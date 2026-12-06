@@ -171,12 +171,15 @@ pub fn pty_spawn(
 
     // Prepend Veil's tool shims and exe dir (for veilfetch.exe) to PATH for this spawned shell only.
     let mut extra_paths: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe()
+     if let Ok(exe) = std::env::current_exe()
         && let Some(exe_dir) = exe.parent()
     {
         let clean_exe_dir = strip_verbatim_prefix(exe_dir);
-        if clean_exe_dir.join("veilfetch.exe").exists() {
+        let vf = clean_exe_dir.join("veilfetch.exe");
+        if vf.exists() {
             extra_paths.push(clean_exe_dir);
+        } else {
+            eprintln!("veil: veilfetch.exe not found at {}", vf.display());
         }
     }
     if let Some(shims) = resolve_shims_dir(&app) {

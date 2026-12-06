@@ -18,3 +18,5 @@ Thumbs.db
 # Local custom logo files (never commit user images)
 logo.png
 logo.ansi
+
+src-tauri/binaries/
