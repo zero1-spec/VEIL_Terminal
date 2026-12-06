@@ -49,9 +49,6 @@ pub fn win_start_resize(window: Window, direction: String) -> Result<(), String>
 }
 
 #[cfg(target_os = "windows")]
-use window_vibrancy::{apply_blur, clear_blur};
-
-#[cfg(target_os = "windows")]
 #[link(name = "dwmapi")]
 unsafe extern "system" {
     fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const core::ffi::c_void, size: u32) -> i32;
@@ -91,12 +88,12 @@ fn windows_build() -> u32 {
 }
 
 #[cfg(target_os = "windows")]
-fn set_corners_round(hwnd: isize) {
+pub fn set_corners_round(hwnd: isize) {
     if windows_build() < 22000 {
         return;
     }
     let value: u32 = 2;
-    let hr = unsafe {
+    let _hr = unsafe {
         DwmSetWindowAttribute(
             hwnd,
             33,
@@ -104,53 +101,11 @@ fn set_corners_round(hwnd: isize) {
             core::mem::size_of::<u32>() as u32,
         )
     };
-    eprintln!("[veil] corner preference hr={hr}");
-}
-
-#[cfg(target_os = "windows")]
-fn set_backdrop(hwnd: isize, kind: u32) -> bool {
-    if windows_build() < 22621 {
-        return false;
-    }
-    let value: u32 = kind;
-    let hr = unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            38,
-            &value as *const u32 as *const core::ffi::c_void,
-            core::mem::size_of::<u32>() as u32,
-        )
-    };
-    hr == 0
 }
 
 #[cfg(not(target_os = "windows"))]
 fn windows_build() -> u32 {
     0
-}
-
-#[tauri::command]
-pub fn win_set_blur(window: Window, enabled: bool, alpha: Option<u8>) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        let hwnd = window.hwnd().map_err(|err| err.to_string())?.0 as isize;
-        set_corners_round(hwnd);
-        // Turn off any DWM system backdrop (1 = DWMSBT_NONE): it draws its own tint
-        // that the transparency slider cannot change.
-        if windows_build() >= 22621 {
-            set_backdrop(hwnd, 1);
-        }
-        if enabled {
-            // Not apply_acrylic: on build 22523+ window-vibrancy switches it to the DWM
-            // backdrop and ignores the tint. apply_blur keeps the tint, so the slider's
-            // alpha reaches the window on Windows 10 1809+ and Windows 11.
-            let tint = (24, 24, 37, alpha.unwrap_or(110));
-            apply_blur(&window, Some(tint)).map_err(|err| err.to_string())?;
-        } else {
-            let _ = clear_blur(&window);
-        }
-    }
-    Ok(())
 }
 
 #[tauri::command]

@@ -21,10 +21,15 @@ pub fn run() {
             window::win_fullscreen,
             window::win_start_drag,
             window::win_start_resize,
-            window::win_set_blur,
             window::win_info
         ])
-        .setup(|_app| {
+        .setup(|app| {
+            #[cfg(target_os = "windows")]
+            if let Some(win) = app.get_webview_window("main")
+                && let Ok(hwnd) = win.hwnd()
+            {
+                window::set_corners_round(hwnd.0 as isize);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

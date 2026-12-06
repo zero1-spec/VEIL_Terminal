@@ -1,163 +1,156 @@
 # Veil
 
-A fast, transparent, keyboard-driven terminal for Windows.
+A fast, keyboard-driven, Linux-inspired tiling terminal for Windows 10 & 11.
 
-Tauri 2 · xterm.js · Rust · TypeScript · Windows
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-FFC131)
+![Rust](https://img.shields.io/badge/Rust-edition%202024-DEA584)
+![TypeScript](https://img.shields.io/badge/TypeScript-5%2F6-3178C6)
+![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
 ![Veil screenshot](docs/screenshot.png)
-<!-- TODO: add docs/screenshot.png -->
+<!-- Add your screenshot at docs/screenshot.png (see docs/README.md) -->
 
-## Software structure
+## Features
 
-```
-veil/
-├─ src/                          # frontend (plain TypeScript + DOM, no framework)
-│  ├─ main.ts                    # app entry, DOM setup, shortcuts, shell picker, footer
-│  ├─ tabs.ts                    # tab shortcut handling (imports nothing)
-│  ├─ pane.ts                    # xterm pane lifecycle, PTY wiring per pane
-│  ├─ layout.ts                  # split layout tree (leaf / split nodes)
-│  ├─ terminal.ts                # xterm Terminal + FitAddon handles
-│  ├─ themes.ts                  # 3 themes, CSS variables, xterm theme
-│  ├─ help.ts                    # help overlay (F1)
-│  ├─ palette.ts                 # command palette (Ctrl+Shift+P)
-│  ├─ styles.css                 # fonts, layout, transparent xterm rules
-│  ├─ themes/catppuccin.json
-│  ├─ themes/everforest.json
-│  ├─ themes/nord.json
-│  └─ assets/fonts/              # JetBrains Mono woff2 files
-├─ src-tauri/                    # backend (Rust, edition 2024)
-│  ├─ src/main.rs                # windows_subsystem entry, calls veil_lib::run()
-│  ├─ src/lib.rs                 # Tauri builder, PtyState, acrylic/mica blur
-│  ├─ src/pty.rs                 # pty_spawn/write/resize/kill, pty-output/pty-exit events
-│  ├─ src/shells.rs              # list_shells: PowerShell, CMD, Git Bash, WSL
-│  ├─ src/window.rs              # win_close/minimize/maximize/fullscreen/drag/resize
-│  └─ tauri.conf.json
-├─ index.html
-├─ package.json
-├─ vite.config.ts
-├─ tsconfig.json
-└─ Cargo.toml
-```
+- **Real Windows & WSL shells** via `portable-pty` (ConPTY): Windows PowerShell, PowerShell 7, Command Prompt, Git Bash, and WSL distros.
+- **Frameless, keyboard-first window**: no title-bar buttons; `8px` DWM-matched rounded corners (`0px` when maximized or fullscreen); move and resize with `Alt` + drag.
+- **Ink backdrop** *(experimental — not yet GUI-tested)*: opaque theme base with a 30 fps canvas aurora (`bg`, `accent`, `ping`) and subtle film grain that pauses when unfocused or minimized.
+- **tmux / powerline bottom status bar** *(experimental)*: shows active shell, clickable tab pills, current folder (`OSC 7`), last command exit code and duration (`OSC 133`), and clock.
+- **Tiling-WM split panes** *(experimental)*: horizontal/vertical splits with `6px` gaps, `1px` active/inactive borders, and inactive pane dimming (`68%`).
+- **6 built-in themes**: Catppuccin Mocha, Everforest, Nord, Tokyo Night, Gruvbox, and Rose Pine, with 300 ms backdrop cross-fade and `localStorage` persistence.
+- **Scrollback search** *(experimental)*: zero-dependency buffer search (`Ctrl+Shift+H`) with `Enter` / `Shift+Enter` navigation.
+- **Command palette, shell picker, settings & help**: `Ctrl+Shift+P` palette, `Ctrl+Shift+S` shell picker, `Ctrl+,` settings (`Theme`, `Atmosphere`, `Border thickness`, `Cursor style`, `Cursor blink`, `Motion`), and `F1` help overlay.
+- **Terminal copy/paste** *(experimental)*: `Ctrl+C` copies when text is selected (otherwise sends `SIGINT`), `Ctrl+V` / `Ctrl+Shift+V` pastes single- or multi-line text.
 
-Frontend holds xterm.js terminals inside panes; tabs hold a layout tree of split nodes and leaf panes. Backend spawns real shells via portable-pty (ConPTY), detects shells, and exposes window commands. Frontend and backend talk through Tauri invoke commands (`pty_spawn`, `pty_write`, `pty_resize`, `pty_kill`, `list_shells`, `win_*`) and Tauri events `pty-output-{id}` and `pty-exit-{id}`.
-
-```
-UI (tabs, panes, xterm.js)
-     <-> Tauri IPC (invoke + events)
-     <-> Rust (PTY, shells, window commands)
-     <-> shell process
-```
-
-## Tech stack
-
-| Technology | Used for |
-|---|---|
-| Tauri 2 | App shell, frameless transparent window, IPC |
-| Rust (edition 2024) | Backend: PTY, shell detection, window commands |
-| portable-pty 0.9 | Real shell spawning via ConPTY |
-| window-vibrancy 0.8 | Acrylic / Mica window blur |
-| @tauri-apps/api ^2 | Frontend Tauri bindings |
-| @tauri-apps/plugin-opener ^2 | Open URLs externally |
-| @xterm/xterm ^6.0.0 | Terminal rendering |
-| @xterm/addon-fit ^0.11.0 | Fit terminal to pane |
-| @xterm/addon-webgl ^0.19.0 | GPU-accelerated rendering |
-| Vite ^8.0.16 | Dev server and build |
-| TypeScript ~6.0.3 | Frontend language |
-| JetBrains Mono | Bundled monospace font (SIL OFL 1.1) |
-
-## Specifications
-
-### Window
-Frameless (`decorations: false`), transparent (`transparent: true`), acrylic blur with mica fallback, 12px rounded border with 1px accent border, drag and resize with Alt. Default size 1100x700.
-
-### Terminal
-Shells detected by `shells.rs`: Windows PowerShell (`powershell.exe -NoLogo`), PowerShell 7 (`pwsh.exe -NoLogo`), CMD (`cmd.exe`), Git Bash (`bash.exe --login -i`), WSL distros (`wsl.exe -d <name>`). `TERM=xterm-256color`, `COLORTERM=truecolor`. WSL distro list is read as UTF-16LE and null characters are stripped.
-
-### Features
-Tabs, split panes with draggable dividers, themes (Catppuccin Mocha, Everforest, Nord) with saved choice, shell picker, command palette, font size control, help overlay, footer hint.
-
-### Shortcuts
-
-| Key | Action |
-|---|---|
-| Ctrl+Shift+Q | Close window |
-| Ctrl+Shift+M | Minimize |
-| Ctrl+Shift+F | Toggle maximize |
-| F11 | Toggle fullscreen |
-| Alt + left-drag | Move window |
-| Alt + right-drag | Resize window |
-| Ctrl+Shift+T | New tab |
-| Ctrl+Shift+W | Close pane or tab |
-| Ctrl+PageDown / PageUp | Next / previous tab |
-| Alt+1 to Alt+9 | Jump to tab N |
-| Ctrl+Shift+D | Split right |
-| Ctrl+Shift+E | Split down |
-| Ctrl+Alt+Arrows | Move pane focus |
-| drag divider | Resize panes |
-| Ctrl+Shift+S | Shell picker |
-| Ctrl+Shift+Y | Cycle theme |
-| Ctrl+= | Bigger font |
-| Ctrl+- | Smaller font |
-| Ctrl+0 | Reset font |
-| Ctrl+Shift+P | Command palette |
-| F1 | Show help |
-| Esc | Close help |
-
-### Settings (localStorage)
-- `veil:shell` — saved default shell id
-- `veil:fontSize` — saved font size
-- `veil:theme` — saved theme name
-
-### System requirements
-Windows 10 or 11, WebView2 runtime.
+> Note: Features marked *experimental* compile and build cleanly, but have not yet been verified in a live GUI session.
 
 ## Install
 
-Download from GitHub Releases: the NSIS setup `.exe` (installs per user, no admin rights needed) or the `.msi`.
+Download an installer from GitHub Releases:
+- **NSIS `.exe`** (per-user install, no admin rights required)
+- **`.msi`** installer
 
-The installer is unsigned, so Windows SmartScreen may show "Unknown publisher": click More info, then Run anyway.
+Because the installers are currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*: click **More info**, then **Run anyway**.
 
 ## Build from source
 
-Prerequisites: Node.js, Rust (stable, MSVC toolchain), WebView2 runtime.
+### Prerequisites
+- Node.js
+- Rust (stable, MSVC toolchain)
+- Microsoft Edge WebView2 runtime (pre-installed on Windows 11)
 
-Commands:
-- `npm install`
-- `npm run tauri dev` — run in development mode
-- `npm run tauri build` — build release installers
+### Commands
+```bash
+npm install
+npm run tauri dev      # run in development mode
+npm run tauri build    # build release installers
+```
 
-Installers appear in `src-tauri/target/release/bundle/nsis` and `src-tauri/target/release/bundle/msi`.
+Installers are output to `src-tauri/target/release/bundle/nsis/` and `src-tauri/target/release/bundle/msi/`.
 
-Tip: if the NSIS or WiX download times out during `tauri build`, download the tools manually and retry.
+## Keyboard shortcuts
 
-## Project status and roadmap
-
-| Area | Status |
+| Key | Action |
 |---|---|
-| Window look (frameless, transparent, acrylic blur) | Code exists, build passes |
-| PTY and xterm.js terminal | Code exists, build passes |
-| Window shortcuts and Alt drag/resize | Code exists, build passes |
-| Themes (Catppuccin, Everforest, Nord) | Code exists, build passes |
-| Shell picker (PowerShell, CMD, Git Bash, WSL) | Code exists, build passes |
-| Tabs | Code exists, build passes |
-| Split panes | Code exists, not wired to UI |
-| Command palette, font size, help overlay, footer | Code exists, not GUI-tested |
-| Installer (NSIS / MSI) | Configured in tauri.conf.json, not built |
+| `Ctrl+Shift+Q` | Close window |
+| `Ctrl+Shift+M` | Minimize window |
+| `Ctrl+Shift+F` | Toggle maximize |
+| `F11` | Toggle fullscreen |
+| `Alt + left-drag` | Move window |
+| `Alt + right-drag` | Resize window (or drag window edges/corners) |
+| `Ctrl+Shift+T` | New tab |
+| `Ctrl+Shift+W` | Close active pane (or tab if last pane) |
+| `Ctrl+PageDown` / `Ctrl+PageUp` | Next / previous tab |
+| `Alt+1` – `Alt+9` | Jump to tab `N` |
+| `Ctrl+Shift+D` | Split pane right |
+| `Ctrl+Shift+E` | Split pane down |
+| `Ctrl+Alt+Arrows` | Move focus between panes |
+| Drag pane divider | Resize split panes |
+| `Ctrl+Shift+S` | Open shell picker |
+| `Ctrl+Shift+Y` | Cycle theme |
+| `Ctrl+Shift+H` | Toggle scrollback search (`Enter` / `Shift+Enter` next/prev, `Esc` close) |
+| `Ctrl+Shift+P` | Open command palette |
+| `Ctrl+,` | Open settings panel |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Increase / decrease / reset font size |
+| `Ctrl+C` / `Ctrl+Shift+C` | Copy selection (or send `SIGINT` when nothing is selected) |
+| `Ctrl+V` / `Ctrl+Shift+V` | Paste from clipboard |
+| `F1` | Toggle help overlay (`Esc` closes) |
 
-Ideas (planned, not done):
-- Mouse tab bar buttons
-- Settings file
-- More themes
-- Installer artwork
+## Shell support
 
-## Contributing and license
+| Shell | Command | Notes |
+|---|---|---|
+| Windows PowerShell | `powershell.exe -NoLogo` | Always available on Windows |
+| PowerShell 7 | `pwsh.exe -NoLogo` | Detected via `where pwsh.exe` or standard install path |
+| Command Prompt | `cmd.exe` | Always available on Windows |
+| Git Bash | `bash.exe --login -i` | Detected in `Program Files\Git` |
+| WSL | `wsl.exe -d <distro>` | Distros parsed from `wsl.exe -l -q` (UTF-16LE) |
 
-Issues and pull requests welcome.
+**Recommended font:** Install [JetBrainsMono Nerd Font](https://www.nerdfonts.com/font-downloads) on Windows if your shell prompt (Starship, Oh My Posh) uses Nerd Font glyphs. Veil prefers `"JetBrainsMono Nerd Font"` and falls back to bundled `"JetBrains Mono"`.
 
-License: not chosen yet
+## Themes
+
+| ID | Name |
+|---|---|
+| `catppuccin` | Catppuccin Mocha (default) |
+| `everforest` | Everforest |
+| `nord` | Nord |
+| `tokyo-night` | Tokyo Night |
+| `gruvbox` | Gruvbox |
+| `rose-pine` | Rose Pine |
+
+## Architecture & project structure
+
+```text
+UI (xterm.js, tiling panes, tmux status bar, ink backdrop)
+    <-> Tauri IPC (invoke commands + pty-output/pty-exit events)
+    <-> Rust backend (portable-pty ConPTY, shell detection, window control)
+    <-> Shell process (pwsh / powershell / cmd / bash / wsl)
+```
+
+```text
+veil/
+├─ docs/                         # screenshot instructions
+├─ src/                          # frontend (plain TypeScript + DOM, no framework)
+│  ├─ main.ts                    # app entry, tab/pane state, shortcuts, shell picker
+│  ├─ tabs.ts                    # tab shortcut handler (no imports)
+│  ├─ pane.ts                    # xterm.js pane lifecycle, clipboard, OSC 133/7, resize
+│  ├─ layout.ts                  # binary split layout tree & dividers
+│  ├─ statusbar.ts               # tmux/powerline bottom status bar
+│  ├─ backdrop.ts                # 30 fps ink aurora + film grain canvas
+│  ├─ search.ts                  # scrollback search overlay (Ctrl+Shift+H)
+│  ├─ settings.ts                # look & cursor settings panel (Ctrl+,)
+│  ├─ palette.ts                 # command palette (Ctrl+Shift+P)
+│  ├─ help.ts                    # shortcut help overlay (F1)
+│  ├─ themes.ts                  # theme loader & CSS variable applier
+│  ├─ styles.css                 # layout, status bar, transparent xterm rules
+│  ├─ themes/                    # 6 theme JSON files
+│  └─ assets/fonts/              # bundled JetBrains Mono woff2 + OFL.txt
+└─ src-tauri/                    # Rust backend (Tauri 2, edition 2024)
+   ├─ src/main.rs                # Windows entry point
+   ├─ src/lib.rs                 # Tauri builder, invoke handler, startup corner rounding
+   ├─ src/pty.rs                 # pty_spawn, pty_write, pty_resize, pty_kill
+   ├─ src/shells.rs              # async list_shells detector
+   └─ src/window.rs              # win_* commands & DWM rounded corners
+```
+
+## Known limitations & roadmap
+
+- Many interactive UI features (ink backdrop, tmux status bar, tiling splits, scrollback search, clipboard copy/paste) are not yet GUI-verified on Windows 11 — see [TEST.md](TEST.md) and [BUGS.md](BUGS.md).
+- Planned: GUI verification pass, installer artwork, and signed releases.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 
-xterm.js, Tauri, JetBrains Mono (SIL OFL 1.1, see src/assets/fonts/OFL.txt), Catppuccin, Everforest and Nord color palettes.
+- [Tauri 2](https://v2.tauri.app/) & [portable-pty](https://crates.io/crates/portable-pty)
+- [xterm.js](https://xtermjs.org/) (`@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-webgl`)
+- [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL OFL 1.1, see `src/assets/fonts/OFL.txt`)
+- Color palettes: Catppuccin Mocha, Everforest, Nord, Tokyo Night, Gruvbox, Rose Pine
 
+## License
 
+[MIT](LICENSE) © 2026 Veil contributors

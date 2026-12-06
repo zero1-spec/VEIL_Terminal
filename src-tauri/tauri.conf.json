@@ -17,8 +17,9 @@
         "width": 1100,
         "height": 700,
         "decorations": false,
-        "transparent": true,
-        "shadow": true,
+        "transparent": false,
+        "backgroundColor": "#1e1e2e",
+        "shadow": false,
         "resizable": true,
         "maximizable": true
       }

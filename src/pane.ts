@@ -14,9 +14,22 @@ export interface Pane {
   shellId: string | null;
   unlisten: (() => void)[];
   opened: boolean;
+  cleanup?: () => void;
 }
 
 let paneCounter = 0;
+
+export interface PaneHooks {
+  onCommandStart?: (pane: Pane) => void;
+  onCommandEnd?: (pane: Pane, exitCode: number) => void;
+  onCwdChange?: (pane: Pane, cwd: string) => void;
+}
+
+let paneHooks: PaneHooks = {};
+
+export function setPaneHooks(hooks: PaneHooks): void {
+  paneHooks = hooks;
+}
 
 export function createPane(parent: HTMLElement): Pane {
   const id = `pane-${++paneCounter}`;
@@ -32,10 +45,28 @@ export function createPane(parent: HTMLElement): Pane {
   const savedSize = parseInt(localStorage.getItem("veil:fontSize") ?? "", 10);
   const fontSize = Number.isFinite(savedSize) ? Math.min(32, Math.max(8, savedSize)) : 14;
 
+  let cursorStyle: "block" | "bar" | "underline" = "block";
+  let cursorBlink = true;
+  try {
+    const raw = localStorage.getItem("veil:settings");
+    if (raw) {
+      const parsed = JSON.parse(raw) as { cursorStyle?: string; cursorBlink?: boolean };
+      if (parsed.cursorStyle === "bar" || parsed.cursorStyle === "underline") {
+        cursorStyle = parsed.cursorStyle;
+      }
+      if (typeof parsed.cursorBlink === "boolean") {
+        cursorBlink = parsed.cursorBlink;
+      }
+    }
+  } catch {
+    // Ignore malformed settings.
+  }
+
   const term = new Terminal({
-    fontFamily: '"JetBrains Mono", "Cascadia Mono", Consolas, monospace',
+    fontFamily: '"JetBrainsMono Nerd Font", "JetBrains Mono", "Cascadia Mono", Consolas, monospace',
     fontSize,
-    cursorBlink: true,
+    cursorStyle,
+    cursorBlink,
     allowTransparency: true,
     scrollback: 10000,
     smoothScrollDuration: 80,
@@ -43,18 +74,89 @@ export function createPane(parent: HTMLElement): Pane {
     theme: buildXtermTheme(getTheme(getCurrentTheme())!),
   });
 
+  const glowEl = document.createElement("div");
+  glowEl.className = "cursor-line-glow";
+  container.appendChild(glowEl);
+
   const fitAddon = new FitAddon();
   term.loadAddon(fitAddon);
 
   const fit = () => fitAddon.fit();
 
   const unlisten: (() => void)[] = [];
+  let glowTimer: number | null = null;
+
+  const updateCursorGlow = () => {
+    if (!pane.opened || term.rows <= 0) return;
+    const rowsEl = container.querySelector(".xterm-rows") as HTMLElement | null;
+    const rowsH = rowsEl ? rowsEl.clientHeight : container.clientHeight;
+    if (rowsH <= 0) return;
+    const cellH = rowsH / term.rows;
+    const y = term.buffer.active.cursorY;
+    glowEl.style.top = `${Math.round(y * cellH)}px`;
+    glowEl.style.height = `${Math.max(1, Math.round(cellH))}px`;
+    glowEl.style.opacity = "1";
+    if (glowTimer !== null) window.clearTimeout(glowTimer);
+    glowTimer = window.setTimeout(() => {
+      glowEl.style.opacity = "0";
+      glowTimer = null;
+    }, 1500);
+  };
+
+  term.onCursorMove(updateCursorGlow);
+  term.onWriteParsed(updateCursorGlow);
+
+  // Shell integration: OSC 133 (command start/end) and OSC 7 (cwd).
+  term.parser.registerOscHandler(133, (data) => {
+    const parts = data.split(";");
+    const kind = parts[0];
+    if (kind === "C") {
+      paneHooks.onCommandStart?.(pane);
+    } else if (kind === "D") {
+      const code = parts[1] !== undefined ? parseInt(parts[1], 10) : 0;
+      paneHooks.onCommandEnd?.(pane, Number.isFinite(code) ? code : 0);
+    }
+    return false;
+  });
+  term.parser.registerOscHandler(7, (data) => {
+    try {
+      const url = new URL(data);
+      const decoded = decodeURIComponent(url.pathname).replace(/^\/([a-zA-Z]:)/, "$1");
+      if (decoded) paneHooks.onCwdChange?.(pane, decoded);
+    } catch {
+      // Ignore malformed OSC 7 URI.
+    }
+    return false;
+  });
 
   // Capture app shortcuts in this terminal so they never reach the shell.
   term.attachCustomKeyEventHandler((event: KeyboardEvent) => {
     if (handleTabShortcut(event)) return false;
     if (event.code === "F11") return false;
     if (event.code === "F1") return false;
+
+    // Clipboard: Ctrl+C copies when text is selected (otherwise sends SIGINT), Ctrl+Shift+C copies.
+    if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "KeyC") {
+      if (event.shiftKey || term.hasSelection()) {
+        if (event.type === "keydown" && !event.repeat && term.hasSelection()) {
+          navigator.clipboard.writeText(term.getSelection()).catch(console.error);
+          if (!event.shiftKey) term.clearSelection();
+        }
+        return false;
+      }
+      return true;
+    }
+
+    // Clipboard: Ctrl+V / Ctrl+Shift+V pastes (including multi-line via term.paste).
+    if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "KeyV") {
+      if (event.type === "keydown") {
+        navigator.clipboard.readText().then((text) => {
+          if (text) term.paste(text);
+        }).catch(console.error);
+      }
+      return false;
+    }
+
     if (event.ctrlKey && event.shiftKey) {
       switch (event.code) {
         case "KeyQ":
@@ -65,6 +167,7 @@ export function createPane(parent: HTMLElement): Pane {
         case "KeyD":
         case "KeyE":
         case "KeyP":
+        case "KeyH":
           return false;
       }
     }
@@ -104,14 +207,34 @@ export function createPane(parent: HTMLElement): Pane {
     opened: false,
   };
 
-  // Per-pane ResizeObserver: refit and resize PTY on size change.
-  new ResizeObserver(() => {
+  // Per-pane ResizeObserver: 50ms debounced refit and PTY resize, skipping hidden 0x0 tabs.
+  let resizeTimer: number | null = null;
+  const resizeObserver = new ResizeObserver(() => {
     if (!pane.opened) return;
-    fit();
-    if (pane.ptyId !== null) {
-      invoke("pty_resize", { id: pane.ptyId, cols: term.cols, rows: term.rows }).catch(console.error);
+    if (container.clientWidth === 0 || container.clientHeight === 0) return;
+    if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      resizeTimer = null;
+      if (!pane.opened || container.clientWidth === 0 || container.clientHeight === 0) return;
+      fit();
+      if (pane.ptyId !== null) {
+        invoke("pty_resize", { id: pane.ptyId, cols: term.cols, rows: term.rows }).catch(console.error);
+      }
+    }, 50);
+  });
+  resizeObserver.observe(container);
+
+  pane.cleanup = () => {
+    resizeObserver.disconnect();
+    if (resizeTimer !== null) {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = null;
     }
-  }).observe(container);
+    if (glowTimer !== null) {
+      window.clearTimeout(glowTimer);
+      glowTimer = null;
+    }
+  };
 
   return pane;
 }
@@ -124,8 +247,11 @@ export function openPane(pane: Pane): void {
 }
 
 export function disposePane(pane: Pane): void {
+  pane.cleanup?.();
   if (pane.ptyId !== null) {
-    invoke("pty_kill", { id: pane.ptyId }).catch(console.error);
+    const id = pane.ptyId;
+    pane.ptyId = null;
+    invoke("pty_kill", { id }).catch(console.error);
   }
   pane.unlisten.forEach((u) => u());
   pane.term.dispose();

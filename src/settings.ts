@@ -1,14 +1,23 @@
 // Settings: look only. Stored in localStorage key "veil:settings".
 // No imports from other src modules — no import cycle.
 
+export type CursorStyle = "block" | "bar" | "underline";
+
 export interface VeilSettings {
-  radius: number;
-  opacity: number;
   borderWidth: number;
-  blur: boolean;
+  atmosphere: number;
+  motion: boolean;
+  cursorStyle: CursorStyle;
+  cursorBlink: boolean;
 }
 
-export const DEFAULTS: VeilSettings = { radius: 12, opacity: 72, borderWidth: 1, blur: false };
+export const DEFAULTS: VeilSettings = {
+  borderWidth: 1,
+  atmosphere: 5,
+  motion: true,
+  cursorStyle: "block",
+  cursorBlink: true,
+};
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -21,15 +30,22 @@ export function loadSettings(): VeilSettings {
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const s: VeilSettings = { ...DEFAULTS, ...parsed };
-      const radius = Number(s.radius);
-      const opacity = Number(s.opacity);
       const borderWidth = Number(s.borderWidth);
-      const blur = s.blur === true;
+      const atmosphere = Number(s.atmosphere);
+      const motion = s.motion !== false;
+      const cursorStyle: CursorStyle =
+        s.cursorStyle === "bar" || s.cursorStyle === "underline" ? s.cursorStyle : "block";
+      const cursorBlink = s.cursorBlink !== false;
       return {
-        radius: clamp(Number.isFinite(radius) ? radius : DEFAULTS.radius, 0, 30),
-        opacity: clamp(Number.isFinite(opacity) ? opacity : DEFAULTS.opacity, 0, 100),
         borderWidth: clamp(Number.isFinite(borderWidth) ? borderWidth : DEFAULTS.borderWidth, 0, 4),
-        blur,
+        atmosphere: clamp(
+          Math.round(Number.isFinite(atmosphere) ? atmosphere : DEFAULTS.atmosphere),
+          0,
+          10
+        ),
+        motion,
+        cursorStyle,
+        cursorBlink,
       };
     }
   } catch (_err) {
@@ -46,11 +62,35 @@ export function saveSettings(s: VeilSettings): void {
   }
 }
 
+let backdropCallback: ((atmosphere: number, motion: boolean) => void) | null = null;
+let cursorCallback: ((style: CursorStyle, blink: boolean) => void) | null = null;
+let themeHandlers: {
+  list: () => string[];
+  get: () => string;
+  set: (name: string) => void;
+} | null = null;
+
+export function setBackdropCallback(cb: (atmosphere: number, motion: boolean) => void): void {
+  backdropCallback = cb;
+}
+
+export function setCursorCallback(cb: (style: CursorStyle, blink: boolean) => void): void {
+  cursorCallback = cb;
+}
+
+export function setThemeHandlers(h: {
+  list: () => string[];
+  get: () => string;
+  set: (name: string) => void;
+}): void {
+  themeHandlers = h;
+}
+
 export function applySettings(s: VeilSettings): void {
   const root = document.documentElement;
-  root.style.setProperty("--radius", `${s.radius}px`);
-  root.style.setProperty("--bg-alpha", String(s.opacity));
   root.style.setProperty("--border-w", `${s.borderWidth}px`);
+  backdropCallback?.(s.atmosphere, s.motion);
+  cursorCallback?.(s.cursorStyle, s.cursorBlink);
 }
 
 // --- Settings panel UI ---
@@ -65,17 +105,6 @@ export function isSettingsOpen(): boolean {
 
 export function setSettingsOnClose(cb: () => void): void {
   onClose = cb;
-}
-
-let blurCallback: ((enabled: boolean, opacity: number) => void) | null = null;
-let blurDebounce: number | null = null;
-
-export function setBlurCallback(cb: (enabled: boolean, opacity: number) => void): void {
-  blurCallback = cb;
-}
-
-function callBlur(enabled: boolean, opacity: number): void {
-  if (blurCallback) blurCallback(enabled, opacity);
 }
 
 export function closeSettings(): void {
@@ -101,6 +130,22 @@ export function toggleSettings(): void {
   openSettings();
 }
 
+function makeSelect(): HTMLSelectElement {
+  const sel = document.createElement("select");
+  Object.assign(sel.style, {
+    flex: "1",
+    background: "var(--selection)",
+    color: "var(--fg)",
+    border: "1px solid var(--dim)",
+    borderRadius: "6px",
+    padding: "4px 8px",
+    fontFamily: "inherit",
+    fontSize: "12px",
+    cursor: "pointer",
+  });
+  return sel;
+}
+
 function openSettings(): void {
   let current = loadSettings();
   applySettings(current);
@@ -113,17 +158,17 @@ function openSettings(): void {
     alignItems: "center",
     justifyContent: "center",
     zIndex: "9200",
-    background: "color-mix(in srgb, var(--bg) 40%, transparent)",
+    background: "color-mix(in srgb, var(--bg) 50%, transparent)",
     pointerEvents: "auto",
   });
 
   const box = document.createElement("div");
   Object.assign(box.style, {
-    width: "min(420px, 90vw)",
+    width: "min(400px, 90vw)",
     padding: "16px",
-    borderRadius: "12px",
+    borderRadius: "8px",
     border: "1px solid var(--accent)",
-    background: "color-mix(in srgb, var(--bg) 88%, transparent)",
+    background: "var(--bg)",
     color: "var(--fg)",
     fontSize: "13px",
     fontFamily: "inherit",
@@ -134,8 +179,34 @@ function openSettings(): void {
 
   const title = document.createElement("div");
   title.textContent = "Veil settings";
-  Object.assign(title.style, { fontWeight: "bold", color: "var(--accent)" });
+  Object.assign(title.style, { fontWeight: "bold", color: "var(--accent)", fontSize: "14px" });
   box.appendChild(title);
+
+  // Theme select (if wired)
+  let themeSelect: HTMLSelectElement | null = null;
+  if (themeHandlers) {
+    const row = document.createElement("div");
+    Object.assign(row.style, { display: "flex", alignItems: "center", gap: "10px" });
+    const lbl = document.createElement("div");
+    lbl.textContent = "Theme";
+    Object.assign(lbl.style, { color: "var(--fg)", width: "130px", flexShrink: "0" });
+    row.appendChild(lbl);
+
+    const sel = makeSelect();
+    for (const name of themeHandlers.list()) {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      sel.appendChild(opt);
+    }
+    sel.value = themeHandlers.get();
+    sel.addEventListener("change", () => {
+      themeHandlers?.set(sel.value);
+    });
+    row.appendChild(sel);
+    box.appendChild(row);
+    themeSelect = sel;
+  }
 
   const valueEls: HTMLDivElement[] = [];
 
@@ -144,10 +215,10 @@ function openSettings(): void {
     min: number,
     max: number,
     read: (s: VeilSettings) => number,
-    write: (v: number, s: VeilSettings) => void,
+    write: (v: number, s: VeilSettings) => void
   ): HTMLInputElement {
     const row = document.createElement("div");
-    Object.assign(row.style, { display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" });
+    Object.assign(row.style, { display: "flex", alignItems: "center", gap: "10px" });
 
     const labelEl = document.createElement("div");
     labelEl.textContent = label;
@@ -185,74 +256,119 @@ function openSettings(): void {
     return input;
   }
 
-  const radiusInput = addRow("Corner radius", 0, 30, (s) => s.radius, (v, s) => {
-    s.radius = v;
-  });
-  const transparencyInput = addRow("Transparency", 0, 100, (s) => 100 - s.opacity, (v, s) => {
-    s.opacity = 100 - v;
-  });
-  transparencyInput.addEventListener("input", () => {
-    if (current.blur) {
-      if (blurDebounce) clearTimeout(blurDebounce);
-      blurDebounce = setTimeout(() => {
-        callBlur(current.blur, current.opacity);
-      }, 80);
-    }
+  const atmosphereInput = addRow("Atmosphere", 0, 10, (s) => s.atmosphere, (v, s) => {
+    s.atmosphere = v;
   });
   const borderInput = addRow("Border thickness", 0, 4, (s) => s.borderWidth, (v, s) => {
     s.borderWidth = v;
   });
 
-  const blurRow = document.createElement("div");
-  Object.assign(blurRow.style, { display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" });
+  // Cursor style select
+  const cursorRow = document.createElement("div");
+  Object.assign(cursorRow.style, { display: "flex", alignItems: "center", gap: "10px" });
+  const cursorLbl = document.createElement("div");
+  cursorLbl.textContent = "Cursor style";
+  Object.assign(cursorLbl.style, { color: "var(--fg)", width: "130px", flexShrink: "0" });
+  cursorRow.appendChild(cursorLbl);
 
-  const blurLabel = document.createElement("div");
-  blurLabel.textContent = "Blur";
-  Object.assign(blurLabel.style, { color: "var(--fg)", width: "130px", flexShrink: "0" });
-  blurRow.appendChild(blurLabel);
-
-  const blurInput = document.createElement("input");
-  blurInput.type = "checkbox";
-  blurInput.checked = current.blur;
-  Object.assign(blurInput.style, { accentColor: "var(--accent)", flexShrink: "0" });
-  blurRow.appendChild(blurInput);
-
-  const blurValue = document.createElement("div");
-  blurValue.textContent = current.blur ? "on" : "off";
-  Object.assign(blurValue.style, { color: "var(--dim)", width: "28px", textAlign: "right", flexShrink: "0" });
-  blurRow.appendChild(blurValue);
-
-  blurInput.addEventListener("change", () => {
-    current.blur = blurInput.checked;
-    blurValue.textContent = current.blur ? "on" : "off";
+  const cursorSelect = makeSelect();
+  for (const style of ["block", "bar", "underline"] as CursorStyle[]) {
+    const opt = document.createElement("option");
+    opt.value = style;
+    opt.textContent = style;
+    cursorSelect.appendChild(opt);
+  }
+  cursorSelect.value = current.cursorStyle;
+  cursorSelect.addEventListener("change", () => {
+    current.cursorStyle = cursorSelect.value as CursorStyle;
+    applySettings(current);
     saveSettings(current);
-    callBlur(current.blur, current.opacity);
+  });
+  cursorRow.appendChild(cursorSelect);
+  box.appendChild(cursorRow);
+
+  function addToggle(
+    label: string,
+    initial: boolean,
+    onChange: (val: boolean) => void
+  ): { input: HTMLInputElement; valueEl: HTMLDivElement } {
+    const row = document.createElement("div");
+    Object.assign(row.style, { display: "flex", alignItems: "center", gap: "10px" });
+
+    const lbl = document.createElement("div");
+    lbl.textContent = label;
+    Object.assign(lbl.style, { color: "var(--fg)", width: "130px", flexShrink: "0" });
+    row.appendChild(lbl);
+
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = initial;
+    Object.assign(input.style, { accentColor: "var(--accent)", flexShrink: "0", cursor: "pointer" });
+    row.appendChild(input);
+
+    const valueEl = document.createElement("div");
+    valueEl.textContent = initial ? "on" : "off";
+    Object.assign(valueEl.style, { color: "var(--dim)", width: "28px", textAlign: "right", flexShrink: "0" });
+    row.appendChild(valueEl);
+
+    input.addEventListener("change", () => {
+      valueEl.textContent = input.checked ? "on" : "off";
+      onChange(input.checked);
+    });
+
+    box.appendChild(row);
+    return { input, valueEl };
+  }
+
+  const blinkToggle = addToggle("Cursor blink", current.cursorBlink, (v) => {
+    current.cursorBlink = v;
+    applySettings(current);
+    saveSettings(current);
   });
 
-  box.appendChild(blurRow);
+  const motionToggle = addToggle("Motion", current.motion, (v) => {
+    current.motion = v;
+    applySettings(current);
+    saveSettings(current);
+  });
 
   const reset = document.createElement("button");
   reset.textContent = "Reset to defaults";
-  Object.assign(reset.style, { marginTop: "8px", alignSelf: "flex-start" });
+  Object.assign(reset.style, {
+    marginTop: "6px",
+    alignSelf: "flex-start",
+    background: "var(--selection)",
+    color: "var(--fg)",
+    border: "1px solid var(--dim)",
+    borderRadius: "6px",
+    padding: "4px 10px",
+    fontFamily: "inherit",
+    fontSize: "12px",
+    cursor: "pointer",
+  });
   reset.addEventListener("click", () => {
     current = { ...DEFAULTS };
-    radiusInput.value = String(current.radius);
-    transparencyInput.value = String(100 - current.opacity);
+    atmosphereInput.value = String(current.atmosphere);
     borderInput.value = String(current.borderWidth);
-    blurInput.checked = current.blur;
-    valueEls[0].textContent = String(current.radius);
-    valueEls[1].textContent = String(100 - current.opacity);
-    valueEls[2].textContent = String(current.borderWidth);
-    blurValue.textContent = current.blur ? "on" : "off";
+    cursorSelect.value = current.cursorStyle;
+    blinkToggle.input.checked = current.cursorBlink;
+    motionToggle.input.checked = current.motion;
+    valueEls[0].textContent = String(current.atmosphere);
+    valueEls[1].textContent = String(current.borderWidth);
+    blinkToggle.valueEl.textContent = current.cursorBlink ? "on" : "off";
+    motionToggle.valueEl.textContent = current.motion ? "on" : "off";
+    if (themeSelect && themeHandlers) {
+      themeHandlers.set("catppuccin");
+      themeSelect.value = "catppuccin";
+    }
     applySettings(current);
     saveSettings(current);
-    callBlur(current.blur, current.opacity);
   });
   box.appendChild(reset);
 
   const hint = document.createElement("div");
   hint.textContent = "Esc or Ctrl+, to close";
-  Object.assign(hint.style, { marginTop: "8px", fontSize: "11px", color: "var(--dim)" });
+  Object.assign(hint.style, { marginTop: "4px", fontSize: "11px", color: "var(--dim)" });
   box.appendChild(hint);
 
   backdrop.appendChild(box);

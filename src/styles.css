@@ -63,31 +63,46 @@
 
 html,
 body {
+  width: 100%;
   height: 100%;
   margin: 0;
   overflow: hidden;
-  /* The window is transparent with the blur behind it; an opaque page would hide it. */
-  background: transparent;
+  background: var(--bg);
 }
 
 body {
-  font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
   font-size: 14px;
   color: var(--fg);
   color-scheme: dark;
 }
 
 #app {
+  width: 100%;
   height: 100%;
+  margin: 0;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   overflow: hidden;
   position: relative;
-  padding: 12px;
+  isolation: isolate;
+  padding: 8px;
+  gap: 6px;
   border: var(--border-w, 1px) solid var(--accent);
-  border-radius: var(--radius, 12px);
-  background: color-mix(in srgb, var(--bg) calc(var(--bg-alpha, 55) * 1%), transparent);
+  border-radius: 8px;
+  background: var(--bg);
+  transition: border-color 300ms ease, background-color 300ms ease;
+}
+
+#app.window-flat {
+  border-radius: 0;
+}
+
+#app > #panes,
+#app > #statusbar {
+  position: relative;
+  z-index: 1;
 }
 
 /* The xterm box fills the Phase 1 container. */
@@ -95,7 +110,6 @@ body {
   height: 100%;
 }
 
-#app,
 .xterm,
 .xterm-viewport,
 .xterm-screen,
@@ -139,10 +153,38 @@ body {
 }
 
 .pane {
+  position: relative;
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 0;
+  opacity: 0.68;
+  transition: opacity 160ms ease;
+}
+
+.pane.active {
+  opacity: 1;
+}
+
+.pane .xterm {
+  position: relative;
+  z-index: 1;
+}
+
+.cursor-line-glow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 16%, transparent),
+    color-mix(in srgb, var(--accent) 4%, transparent) 65%,
+    transparent
+  );
+  transition: opacity 350ms ease, top 60ms linear;
 }
 
 /* Flex parents must not refuse to shrink below content size. */
@@ -158,17 +200,7 @@ body {
   color: var(--bg);
 }
 
-/* Tab bar: shown only when 2+ tabs. */
-#tabbar {
-  flex: none;
-  position: relative;
-  height: 28px;
-  z-index: 50;
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
-  border-bottom: 1px solid var(--accent);
-  display: none;
-}
-
+/* tmux / powerline bottom status bar */
 #panes {
   flex: 1 1 auto;
   min-height: 0;
@@ -176,54 +208,79 @@ body {
   overflow: hidden;
 }
 
-#footer {
+#statusbar {
   flex: none;
-  height: 18px;
-  line-height: 18px;
-  margin-top: 4px;
-  padding: 0 4px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: color-mix(in srgb, var(--selection) 65%, var(--bg));
+  border-radius: 4px;
+  overflow: hidden;
   font-size: 11px;
+  user-select: none;
+}
+
+.sb-left,
+.sb-right {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.sb-center {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
   color: var(--dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-align: center;
-  pointer-events: none;
-  user-select: none;
-  background: transparent;
+  padding: 0 8px;
 }
-.tab-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 28px;
-  display: flex;
-  z-index: 50;
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
-  border-bottom: 1px solid var(--accent);
-  overflow-x: auto;
-}
-.tab-bar:empty {
-  display: none;
-}
-.tab-item {
-  flex: 0 0 auto;
-  padding: 0 14px;
-  display: flex;
+
+.sb-seg {
+  display: inline-flex;
   align-items: center;
-  font-family: "JetBrains Mono", monospace;
-  font-size: 12px;
-  color: var(--fg);
-  cursor: pointer;
+  height: 100%;
+  padding: 0 8px;
   white-space: nowrap;
-  border-right: 1px solid var(--dim);
 }
-.tab-item.active {
+
+.sb-shell {
   background: var(--accent);
   color: var(--bg);
-  font-weight: bold;
+  font-weight: 700;
 }
-.tab-item:hover:not(.active) {
-  background: color-mix(in srgb, var(--dim) 30%, transparent);
+
+.sb-tab {
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--dim);
+  font-family: inherit;
+  font-size: 11px;
+  padding: 0 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sb-tab.active {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  font-weight: 700;
+}
+
+.sb-tab:hover:not(.active) {
+  color: var(--fg);
+}
+
+.sb-dur {
+  color: var(--dim);
+}
+
+.sb-clock {
+  background: var(--selection);
+  color: var(--fg);
+  font-weight: 700;
 }

@@ -53,16 +53,16 @@ fn list_wsl_distros() -> Vec<String> {
     }
 
     // wsl.exe -l -q output is UTF-16LE. Decode it properly.
-    let utf16: Vec<u16> = output
-        .stdout
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+    let (chunks, _) = output.stdout.as_chunks::<2>();
+    let utf16: Vec<u16> = chunks
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
         .collect();
     let mut text = String::from_utf16_lossy(&utf16);
 
     // Strip BOM, \r, null characters.
     text = text.trim_start_matches('\u{FEFF}').to_string();
-    text = text.replace('\r', "").replace('\0', "");
+    text = text.replace(['\r', '\0'], "");
 
     text.lines()
         .map(|l| l.trim().to_string())
@@ -71,7 +71,7 @@ fn list_wsl_distros() -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn list_shells() -> Result<Vec<ShellInfo>, String> {
+pub async fn list_shells() -> Result<Vec<ShellInfo>, String> {
     let mut shells: Vec<ShellInfo> = Vec::new();
 
     // Windows PowerShell

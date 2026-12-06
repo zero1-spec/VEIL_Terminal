@@ -91,12 +91,12 @@ function renderNodeInto(node: LayoutNode, panes: Map<string, Pane>, container: H
     renderNodeInto(node.a, panes, aContainer);
     flexContainer.appendChild(aContainer);
 
-    // Divider (8px hit area, 4px visual line centered)
+    // Divider (6px hit area, 1px centered line)
     const divider = document.createElement("div");
     divider.className = "divider";
     divider.style.flex = "0 0 auto";
-    divider.style.width = isRow ? "8px" : "auto";
-    divider.style.height = isRow ? "auto" : "8px";
+    divider.style.width = isRow ? "6px" : "auto";
+    divider.style.height = isRow ? "auto" : "6px";
     divider.style.cursor = isRow ? "col-resize" : "row-resize";
     divider.style.position = "relative";
     divider.style.background = "transparent";
@@ -108,8 +108,8 @@ function renderNodeInto(node: LayoutNode, panes: Map<string, Pane>, container: H
     line.style.position = "absolute";
     line.style.left = isRow ? "2px" : "0";
     line.style.top = isRow ? "0" : "2px";
-    line.style.width = isRow ? "4px" : "100%";
-    line.style.height = isRow ? "100%" : "4px";
+    line.style.width = isRow ? "1px" : "100%";
+    line.style.height = isRow ? "100%" : "1px";
     line.style.background = "var(--dim)";
     divider.appendChild(line);
 
@@ -185,9 +185,11 @@ export function updatePaneBorders(tab: Tab): void {
     if (showBorders) {
       pane.container.style.border = `1px solid ${isActive ? "var(--accent)" : "var(--dim)"}`;
       pane.container.style.borderRadius = "6px";
+      pane.container.style.padding = "4px";
     } else {
       pane.container.style.border = "none";
       pane.container.style.borderRadius = "0";
+      pane.container.style.padding = "0";
     }
   });
 }

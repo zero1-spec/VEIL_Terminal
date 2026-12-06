@@ -1,6 +1,9 @@
 import catppuccin from "./themes/catppuccin.json";
 import everforest from "./themes/everforest.json";
 import nord from "./themes/nord.json";
+import tokyoNight from "./themes/tokyo-night.json";
+import gruvbox from "./themes/gruvbox.json";
+import rosePine from "./themes/rose-pine.json";
 
 export interface Theme {
   name: string;
@@ -16,8 +19,22 @@ export interface Theme {
   ansi: string[];
 }
 
-const THEMES: Theme[] = [catppuccin as Theme, everforest as Theme, nord as Theme];
-const THEME_ORDER: string[] = ["catppuccin", "everforest", "nord"];
+const THEMES: Theme[] = [
+  catppuccin as Theme,
+  everforest as Theme,
+  nord as Theme,
+  tokyoNight as Theme,
+  gruvbox as Theme,
+  rosePine as Theme,
+];
+export const THEME_ORDER: string[] = [
+  "catppuccin",
+  "everforest",
+  "nord",
+  "tokyo-night",
+  "gruvbox",
+  "rose-pine",
+];
 const STORAGE_KEY = "veil:theme";
 
 let currentTheme: Theme = catppuccin as Theme;

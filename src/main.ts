@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, Event } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import "@xterm/xterm/css/xterm.css";
-import { createPane, openPane, disposePane, Pane } from "./pane";
+import { createPane, openPane, disposePane, setPaneHooks, Pane } from "./pane";
 import {
   createLeafTab,
   setActivePane,
@@ -10,7 +11,10 @@ import {
   getNeighbourPane,
   closePane,
 } from "./layout";
-import { initTheme, cycleTheme, buildXtermTheme, getTheme } from "./themes";
+import { initTheme, cycleTheme, applyTheme, buildXtermTheme, getCurrentTheme, getTheme, THEME_ORDER } from "./themes";
+import { initBackdrop, setBackdropOptions, notifyBackdropThemeChange } from "./backdrop";
+import { createStatusBar } from "./statusbar";
+import { openSearch, isSearchOpen, setSearchHooks } from "./search";
 import { handleTabShortcut, setTabActions } from "./tabs";
 import { toggleHelp, isHelpOpen, setHelpOnClose } from "./help";
 import { togglePalette, isPaletteOpen, setPaletteCommands, setPaletteOnClose } from "./palette";
@@ -20,17 +24,27 @@ import {
   toggleSettings,
   isSettingsOpen,
   setSettingsOnClose,
-  setBlurCallback,
+  setBackdropCallback,
+  setCursorCallback,
+  setThemeHandlers,
 } from "./settings";
+
+function applyThemeByName(name: string): void {
+  applyTheme(name);
+  const nextTheme = getTheme(name)!;
+  tabs.forEach((tab) => {
+    tab.panes.forEach((pane) => {
+      pane.term.options.theme = buildXtermTheme(nextTheme);
+    });
+  });
+  getCurrentWindow().setBackgroundColor(nextTheme.bg).catch(console.error);
+  notifyBackdropThemeChange();
+}
 
 function applyNextTheme(): void {
   try {
     const nextName = cycleTheme();
-    tabs.forEach((tab) => {
-      tab.panes.forEach((pane) => {
-        pane.term.options.theme = buildXtermTheme(getTheme(nextName)!);
-      });
-    });
+    applyThemeByName(nextName);
   } catch (err) {
     console.error(err);
   }
@@ -185,23 +199,65 @@ initTheme();
 document.addEventListener("contextmenu", (e) => e.preventDefault(), { capture: true });
 
 // DOM structure: #app (flex column) > #tabbar + #panes
-const tabbar = document.createElement("div");
-tabbar.id = "tabbar";
-tabbar.style.display = "none";
-
 const panes = document.createElement("div");
 panes.id = "panes";
 panes.style.position = "relative";
 panes.style.overflow = "hidden";
 const host = panes;
 
-app.appendChild(tabbar);
+const statusBar = createStatusBar();
 app.appendChild(panes);
+app.appendChild(statusBar.el);
 
-const footer = document.createElement("div");
-footer.id = "footer";
-footer.textContent = "F1 help  ·  Ctrl+Shift+S shell  ·  Ctrl+Shift+T tab  ·  Ctrl+Shift+D split";
-app.appendChild(footer);
+let cmdStartTime: number | null = null;
+let lastCmdDuration: string | null = null;
+let lastExitCode: number | null = null;
+let currentFolder = "~";
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function updateStatusBar(): void {
+  const activePane = getActivePane();
+  const shellName = activePane?.shellId ?? shells[0]?.id ?? "shell";
+  statusBar.render({
+    shellName,
+    folder: currentFolder,
+    lastExitCode,
+    lastDuration: lastCmdDuration,
+    tabs: tabs.map((t, idx) => {
+      const p = t.activePaneId ? t.panes.get(t.activePaneId) : undefined;
+      return {
+        index: idx,
+        title: p?.shellId ?? "shell",
+        active: t.id === activeTab?.id,
+        onClick: () => switchToTab(t),
+      };
+    }),
+  });
+}
+
+setPaneHooks({
+  onCommandStart: () => {
+    cmdStartTime = performance.now();
+  },
+  onCommandEnd: (_pane, exitCode) => {
+    lastExitCode = exitCode;
+    if (cmdStartTime !== null) {
+      lastCmdDuration = formatDuration(performance.now() - cmdStartTime);
+      cmdStartTime = null;
+    }
+    updateStatusBar();
+  },
+  onCwdChange: (_pane, cwd) => {
+    const clean = cwd.replace(/[\\/]+$/, "");
+    const base = clean.split(/[\\/]/).pop() || clean || "~";
+    currentFolder = base;
+    updateStatusBar();
+  },
+});
 
 // --- Tab / pane state ---
 let tabs: Tab[] = [];
@@ -266,7 +322,8 @@ setTabActions({
   goTo: (index) => {
     if (tabs[index]) switchToTab(tabs[index]);
   },
-  pickerOpen: () => shellPicker !== null || isHelpOpen() || isPaletteOpen() || isSettingsOpen(),
+  pickerOpen: () =>
+    shellPicker !== null || isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen(),
 });
 setHelpOnClose(() => focusActive());
 setPaletteOnClose(() => focusActive());
@@ -294,42 +351,39 @@ setPaletteCommands(() => {
     { id: "win.fullscreen", title: "Toggle fullscreen", hint: "F11", run: () => { try { invoke("win_fullscreen"); } catch (err) { console.error(err); } } },
     { id: "win.minimize", title: "Minimize", hint: "Ctrl+Shift+M", run: () => { try { invoke("win_minimize"); } catch (err) { console.error(err); } } },
     { id: "win.quit", title: "Quit Veil", hint: "Ctrl+Shift+Q", run: () => { try { invoke("win_close"); } catch (err) { console.error(err); } } },
+    { id: "search.scrollback", title: "Search scrollback", hint: "Ctrl+Shift+H", run: () => openSearch() },
     { id: "help.show", title: "Show help", hint: "F1", run: () => toggleHelp() },
     { id: "settings.open", title: "Open settings", hint: "Ctrl+,", run: () => toggleSettings() },
   ];
 });
 
-function spawnShellInPane(pane: Pane, program: string | null, args: string[] | null): void {
+async function spawnShellInPane(pane: Pane, program: string | null, args: string[] | null): Promise<void> {
   // Generate the pty id on the frontend so we can register listeners before spawning.
   // This prevents losing shell output that is emitted before the frontend starts listening.
   const id = crypto.randomUUID();
 
-
-  // Register output listener BEFORE spawning, so no output is lost.
-  listen<number[]>(`pty-output-${id}`, (event: Event<number[]>) => {
-    pane.term.write(new Uint8Array(event.payload));
-  }).then((unlisten) => {
-    pane.unlisten.push(unlisten);
-  });
-
-  // Register exit listener BEFORE spawning.
-  listen(`pty-exit-${id}`, (_event: Event<unknown>) => {
-    pane.ptyId = null;
-    ptyIdToPane.delete(id);
-    // Close the pane when the shell exits.
-    handlePaneExit(pane);
-  }).then((unlisten) => {
-    pane.unlisten.push(unlisten);
-  });
+  // Await listener registration BEFORE spawning so early shell output is never lost.
+  const [unlistenOut, unlistenExit] = await Promise.all([
+    listen<number[]>(`pty-output-${id}`, (event: Event<number[]>) => {
+      pane.term.write(new Uint8Array(event.payload));
+    }),
+    listen(`pty-exit-${id}`, (_event: Event<unknown>) => {
+      pane.ptyId = null;
+      ptyIdToPane.delete(id);
+      handlePaneExit(pane);
+    }),
+  ]);
+  pane.unlisten.push(unlistenOut, unlistenExit);
 
   // Now spawn with the pre-assigned id.
-  invoke<string>("pty_spawn", {
-    id,
-    cols: pane.term.cols,
-    rows: pane.term.rows,
-    program,
-    args,
-  }).then(() => {
+  try {
+    await invoke<string>("pty_spawn", {
+      id,
+      cols: pane.term.cols,
+      rows: pane.term.rows,
+      program,
+      args,
+    });
     pane.ptyId = id;
     ptyIdToPane.set(id, pane);
 
@@ -339,9 +393,10 @@ function spawnShellInPane(pane: Pane, program: string | null, args: string[] | n
         invoke("pty_write", { id: pane.ptyId, data }).catch(console.error);
       }
     });
-  }).catch((err) => {
+    updateStatusBar();
+  } catch (err) {
     pane.term.write(`\x1b[2mfailed to start shell: ${err}\x1b[0m\r\n`);
-  });
+  }
 }
 
 function handlePaneExit(pane: Pane): void {
@@ -425,7 +480,7 @@ async function createTab(): Promise<Tab | null> {
 
     return tab;
   } catch (e) {
-    console.error("DEBUG create tab failed", e);
+    console.error("create tab failed:", e);
     if (!tab) {
       updateTabBar();
       throw e;
@@ -505,31 +560,7 @@ async function closeTab(tabId: string): Promise<void> {
 }
 
 function updateTabBar(): void {
-  tabbar.replaceChildren();
-
-  if (tabs.length < 2) {
-    tabbar.style.display = "none";
-    return;
-  }
-
-  const bar = document.createElement("div");
-  bar.className = "tab-bar";
-
-  tabs.forEach((t) => {
-    const item = document.createElement("div");
-    item.className = `tab-item${t.id === activeTab?.id ? " active" : ""}`;
-    item.textContent = `Tab ${tabs.indexOf(t) + 1}`;
-    item.addEventListener("mousedown", (ev) => {
-      ev.preventDefault();
-    });
-    item.addEventListener("click", () => {
-      switchToTab(t);
-    });
-    bar.appendChild(item);
-  });
-
-  tabbar.style.display = "flex";
-  tabbar.appendChild(bar);
+  updateStatusBar();
 }
 
 function replaceActivePaneShell(shellId: string): void {
@@ -584,7 +615,7 @@ function changeFontSize(delta: number | "reset"): void {
 function isAppShortcut(event: KeyboardEvent): boolean {
   if (event.key === "F11") return true;
   if (event.code === "F1") return true;
-    if (event.ctrlKey && event.shiftKey) {
+    if (event.ctrlKey && event.shiftKey && !event.altKey) {
       switch (event.key.toLowerCase()) {
         case "q":
         case "m":
@@ -594,6 +625,7 @@ function isAppShortcut(event: KeyboardEvent): boolean {
         case "d":
         case "e":
         case "p":
+        case "h":
           return true;
       }
     }
@@ -701,7 +733,7 @@ window.addEventListener(
       toggleSettings();
       return;
     }
-    if (isHelpOpen() || isPaletteOpen() || isSettingsOpen()) return;
+    if (isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen()) return;
     if (!isAppShortcut(event)) return;
     event.preventDefault();
     if (event.ctrlKey && !event.altKey && !event.metaKey && event.type === "keydown") {
@@ -726,7 +758,7 @@ window.addEventListener(
       try { await invoke("win_fullscreen"); } catch (err) { console.error(err); }
       return;
     }
-    if (event.ctrlKey && event.shiftKey) {
+    if (event.ctrlKey && event.shiftKey && !event.altKey) {
       switch (event.key.toLowerCase()) {
         case "q":
           try { await invoke("win_close"); } catch (err) { console.error(err); }
@@ -764,6 +796,9 @@ window.addEventListener(
           } catch (err) {
             console.error(err);
           }
+          return;
+        case "h":
+          openSearch();
           return;
       }
     }
@@ -1027,13 +1062,47 @@ document.fonts.ready.then(async () => {
       shells = [];
     }
 
-    // Apply saved look settings before the first tab is created.
-    applySettings(loadSettings());
-
-    // Wire up the blur setting.
+    // Apply saved look settings and initialize the ink backdrop.
     const saved = loadSettings();
-    setBlurCallback((enabled, opacity) => invoke("win_set_blur", { enabled, alpha: Math.round(opacity * 2.55) }).catch(console.error));
-    invoke("win_set_blur", { enabled: saved.blur, alpha: Math.round(saved.opacity * 2.55) }).catch(console.error);
+    const curTheme = getTheme(getCurrentTheme());
+    if (curTheme) {
+      getCurrentWindow().setBackgroundColor(curTheme.bg).catch(console.error);
+    }
+    const syncFlatCorners = async () => {
+      try {
+        const win = getCurrentWindow();
+        const [isMax, isFull] = await Promise.all([win.isMaximized(), win.isFullscreen()]);
+        app?.classList.toggle("window-flat", isMax || isFull);
+      } catch {
+        // Ignore if window state cannot be queried.
+      }
+    };
+    syncFlatCorners();
+    getCurrentWindow().onResized(() => {
+      syncFlatCorners();
+    }).catch(console.error);
+
+    setSearchHooks(getActivePane, focusActive);
+    setCursorCallback((style, blink) => {
+      tabs.forEach((t) => {
+        t.panes.forEach((p) => {
+          p.term.options.cursorStyle = style;
+          p.term.options.cursorBlink = blink;
+        });
+      });
+    });
+    setThemeHandlers({
+      list: () => THEME_ORDER,
+      get: getCurrentTheme,
+      set: (name) => applyThemeByName(name),
+    });
+
+    initBackdrop(saved.atmosphere, saved.motion);
+    setBackdropCallback((atmosphere, motion) => {
+      setBackdropOptions(atmosphere, motion);
+    });
+    applySettings(saved);
+    updateStatusBar();
 
     // Create initial tab with default shell.
     const tab = await createTab();

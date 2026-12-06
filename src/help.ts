@@ -17,9 +17,9 @@ function buildContent(): HTMLElement {
   box.style.maxHeight = "80vh";
   box.style.overflowY = "auto";
   box.style.padding = "16px";
-  box.style.borderRadius = "12px";
+  box.style.borderRadius = "8px";
   box.style.border = "1px solid var(--accent)";
-  box.style.background = "color-mix(in srgb, var(--bg) 85%, transparent)";
+  box.style.background = "var(--bg)";
   box.style.color = "var(--fg)";
   box.style.fontFamily = "inherit";
   box.style.fontSize = "13px";
@@ -72,9 +72,13 @@ function buildContent(): HTMLElement {
         ["Ctrl+=", "Bigger font"],
         ["Ctrl+-", "Smaller font"],
         ["Ctrl+0", "Reset font"],
+        ["Ctrl+C / Ctrl+Shift+C", "Copy selection (or SIGINT)"],
+        ["Ctrl+V / Ctrl+Shift+V", "Paste from clipboard"],
+        ["Ctrl+Shift+H", "Toggle scrollback search"],
+        ["Enter / Shift+Enter", "Next / previous search match"],
+        ["Esc (in search)", "Close search"],
         ["Ctrl+Shift+P", "Command palette"],
-        ["Ctrl+Shift+P", "Command palette"],
-        ["Ctrl+,", "settings"],
+        ["Ctrl+,", "Settings"],
       ],
     ],
     [
