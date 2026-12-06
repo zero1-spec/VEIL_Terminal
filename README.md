@@ -8,8 +8,10 @@ A fast, keyboard-driven, Linux-inspired tiling terminal for Windows 10 & 11.
 ![TypeScript](https://img.shields.io/badge/TypeScript-5%2F6-3178C6)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
 
-![Veil screenshot](docs/screenshot.png)
-<!-- Add your screenshot at docs/screenshot.png (see docs/README.md) -->
+<p align="center">
+  <img src="docs/screenshot.png" alt="Veil terminal with tmux-style status bar" width="48%">
+  <img src="docs/screenshot2.png" alt="Veil tiling splits and themes" width="48%">
+</p>
 
 ## Features
 
