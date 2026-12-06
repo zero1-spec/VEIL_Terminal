@@ -27,8 +27,8 @@ A fast, keyboard-driven, Linux-inspired tiling terminal for Windows 10 & 11.
 
 ## Install
 
-Download an installer from GitHub Releases:
-- **NSIS `.exe`** (per-user install, no admin rights required)
+Download an installer from [GitHub Releases](https://github.com/zero1-spec/VEIL_Terminal/releases/latest):
+- **NSIS `.exe`** (per-user install, no admin rights required) — download `Veil_0.1.0_x64-setup.exe`
 - **`.msi`** installer
 
 Because the installers are currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*: click **More info**, then **Run anyway**.
