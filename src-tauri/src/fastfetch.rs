@@ -1,74 +1,108 @@
+#[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-pub fn find_fastfetch_sync() -> Option<String> {
-    if let Ok(out) = Command::new("where")
-        .arg("fastfetch.exe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        && out.status.success()
+fn veil_config_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
     {
-        let text = String::from_utf8_lossy(&out.stdout);
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if !trimmed.is_empty() && !trimmed.to_ascii_lowercase().contains("\\veil\\") {
-                return Some(trimmed.to_string());
+        return std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Veil"));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+            return Some(PathBuf::from(xdg).join("veil"));
+        }
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("veil"))
+    }
+}
+
+pub fn find_fastfetch_sync() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(out) = Command::new("where")
+            .arg("fastfetch.exe")
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            && out.status.success()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() && !trimmed.to_ascii_lowercase().contains("\\veil\\") {
+                    return Some(trimmed.to_string());
+                }
             }
         }
-    }
 
-    if let Some(profile) = std::env::var_os("USERPROFILE") {
-        let scoop = PathBuf::from(profile)
-            .join("scoop")
-            .join("shims")
-            .join("fastfetch.exe");
-        if scoop.exists() {
-            return Some(scoop.to_string_lossy().into_owned());
-        }
-    }
-
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let local_pb = PathBuf::from(&local);
-        let winget_link = local_pb
-            .join("Microsoft")
-            .join("WinGet")
-            .join("Links")
-            .join("fastfetch.exe");
-        if winget_link.exists() {
-            return Some(winget_link.to_string_lossy().into_owned());
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
+            let scoop = PathBuf::from(profile)
+                .join("scoop")
+                .join("shims")
+                .join("fastfetch.exe");
+            if scoop.exists() {
+                return Some(scoop.to_string_lossy().into_owned());
+            }
         }
 
-        let pkg_dir = local_pb.join("Microsoft").join("WinGet").join("Packages");
-        if let Ok(entries) = std::fs::read_dir(&pkg_dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                if name.to_string_lossy().starts_with("Fastfetch-cli.Fastfetch") {
-                    let candidate = entry.path().join("fastfetch.exe");
-                    if candidate.exists() {
-                        return Some(candidate.to_string_lossy().into_owned());
-                    }
-                    if let Ok(sub) = std::fs::read_dir(entry.path()) {
-                        for s in sub.flatten() {
-                            let nested = s.path().join("fastfetch.exe");
-                            if nested.exists() {
-                                return Some(nested.to_string_lossy().into_owned());
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let local_pb = PathBuf::from(&local);
+            let winget_link = local_pb
+                .join("Microsoft")
+                .join("WinGet")
+                .join("Links")
+                .join("fastfetch.exe");
+            if winget_link.exists() {
+                return Some(winget_link.to_string_lossy().into_owned());
+            }
+
+            let pkg_dir = local_pb.join("Microsoft").join("WinGet").join("Packages");
+            if let Ok(entries) = std::fs::read_dir(&pkg_dir) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name();
+                    if name.to_string_lossy().starts_with("Fastfetch-cli.Fastfetch") {
+                        let candidate = entry.path().join("fastfetch.exe");
+                        if candidate.exists() {
+                            return Some(candidate.to_string_lossy().into_owned());
+                        }
+                        if let Ok(sub) = std::fs::read_dir(entry.path()) {
+                            for s in sub.flatten() {
+                                let nested = s.path().join("fastfetch.exe");
+                                if nested.exists() {
+                                    return Some(nested.to_string_lossy().into_owned());
+                                }
                             }
                         }
                     }
                 }
             }
         }
+
+        None
     }
 
-    None
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(out) = Command::new("which").arg("fastfetch").output()
+            && out.status.success()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() && !trimmed.to_ascii_lowercase().contains("/veil/") {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+        None
+    }
 }
 
 pub fn veil_fastfetch_config_path() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA")
-        .map(|d| PathBuf::from(d).join("Veil").join("fastfetch.jsonc"))
+    veil_config_dir().map(|d| d.join("fastfetch.jsonc"))
 }
 
 #[tauri::command]
@@ -78,36 +112,47 @@ pub async fn detect_fastfetch() -> Option<String> {
 
 #[tauri::command]
 pub async fn install_fastfetch() -> Result<String, String> {
-    let out = Command::new("winget")
-        .args([
-            "install",
-            "--id",
-            "Fastfetch-cli.Fastfetch",
-            "--accept-source-agreements",
-            "--accept-package-agreements",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("Failed to run winget: {e}"))?;
+    #[cfg(target_os = "windows")]
+    {
+        let out = Command::new("winget")
+            .args([
+                "install",
+                "--id",
+                "Fastfetch-cli.Fastfetch",
+                "--accept-source-agreements",
+                "--accept-package-agreements",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Failed to run winget: {e}"))?;
 
-    if out.status.success() {
-        Ok(find_fastfetch_sync().unwrap_or_else(|| "installed".to_string()))
-    } else {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        Err(format!(
-            "winget failed ({}): {}{}",
-            out.status,
-            stdout.trim(),
-            stderr.trim()
-        ))
+        if out.status.success() {
+            Ok(find_fastfetch_sync().unwrap_or_else(|| "installed".to_string()))
+        } else {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            Err(format!(
+                "winget failed ({}): {}{}",
+                out.status,
+                stdout.trim(),
+                stderr.trim()
+            ))
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Some(found) = find_fastfetch_sync() {
+            return Ok(found);
+        }
+        Err("Install fastfetch using your package manager (e.g. `sudo pacman -S fastfetch`).".to_string())
     }
 }
 
 #[tauri::command]
 pub async fn write_fastfetch_config(config_json: String) -> Result<String, String> {
     let path = veil_fastfetch_config_path()
-        .ok_or_else(|| "LOCALAPPDATA is not set".to_string())?;
+        .ok_or_else(|| "Config directory is not set".to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -117,9 +162,8 @@ pub async fn write_fastfetch_config(config_json: String) -> Result<String, Strin
 
 #[tauri::command]
 pub async fn write_veilfetch_config(config_json: String) -> Result<String, String> {
-    let local = std::env::var_os("LOCALAPPDATA")
-        .ok_or_else(|| "LOCALAPPDATA is not set".to_string())?;
-    let path = PathBuf::from(local).join("Veil").join("veilfetch.json");
+    let dir = veil_config_dir().ok_or_else(|| "Config directory is not set".to_string())?;
+    let path = dir.join("veilfetch.json");
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -128,7 +172,7 @@ pub async fn write_veilfetch_config(config_json: String) -> Result<String, Strin
 }
 
 fn custom_logo_path_pb() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Veil").join("logo.ansi"))
+    veil_config_dir().map(|d| d.join("logo.ansi"))
 }
 
 #[tauri::command]
@@ -140,7 +184,7 @@ pub async fn save_custom_logo(ansi: String) -> Result<String, String> {
             ansi.len()
         ));
     }
-    let path = custom_logo_path_pb().ok_or_else(|| "LOCALAPPDATA is not set".to_string())?;
+    let path = custom_logo_path_pb().ok_or_else(|| "Config directory is not set".to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -166,7 +210,7 @@ pub async fn get_custom_logo_path() -> Option<String> {
 }
 
 fn custom_logo_png_pb() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Veil").join("logo.png"))
+    veil_config_dir().map(|d| d.join("logo.png"))
 }
 
 #[tauri::command]
@@ -182,7 +226,7 @@ pub async fn save_custom_logo_png(bytes: Vec<u8>) -> Result<String, String> {
     if bytes.len() < 8 || &bytes[..8] != PNG_SIG {
         return Err("Invalid PNG data".to_string());
     }
-    let path = custom_logo_png_pb().ok_or_else(|| "LOCALAPPDATA is not set".to_string())?;
+    let path = custom_logo_png_pb().ok_or_else(|| "Config directory is not set".to_string())?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -192,7 +236,7 @@ pub async fn save_custom_logo_png(bytes: Vec<u8>) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn load_custom_logo_png() -> Result<tauri::ipc::Response, String> {
-    let path = custom_logo_png_pb().ok_or_else(|| "LOCALAPPDATA is not set".to_string())?;
+    let path = custom_logo_png_pb().ok_or_else(|| "Config directory is not set".to_string())?;
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
     Ok(tauri::ipc::Response::new(bytes))
 }

@@ -5,7 +5,7 @@
   "identifier": "com.veil.terminal",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:1420",
+    "devUrl": "http://localhost:3000",
     "beforeBuildCommand": "cargo build --release --bin veilfetch; if ($?) { Copy-Item -Force src-tauri/target/release/veilfetch.exe src-tauri/binaries/veilfetch-x86_64-pc-windows-msvc.exe }; npm run build",
     "frontendDist": "../dist"
   },
