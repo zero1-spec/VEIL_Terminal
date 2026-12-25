@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../tauri-bridge";
 
 interface ProcInfo {
   pid: number;
@@ -150,16 +150,31 @@ export function openVeilTop(
     const table = document.createElement("table");
     table.className = "vtop-table";
     const thead = document.createElement("thead");
-    thead.innerHTML =
-      "<tr><th>PID</th><th>USER</th><th>CPU%</th><th>MEM</th><th>NAME</th></tr>";
+    const headRow = document.createElement("tr");
+    for (const col of ["PID", "USER", "CPU%", "MEM", "NAME"]) {
+      const th = document.createElement("th");
+      th.textContent = col;
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
     table.appendChild(thead);
 
     const tbody = document.createElement("tbody");
     visibleProcs.forEach((p, idx) => {
       const tr = document.createElement("tr");
       if (idx === selectedIdx) tr.className = "selected";
-      tr.innerHTML = `<td>${p.pid}</td><td>${p.user || "-"}</td><td>${p.cpu.toFixed(1)}</td><td>${fmtBytes(p.mem)}</td><td></td>`;
-      tr.lastElementChild!.textContent = p.name;
+      const cells = [
+        String(p.pid),
+        p.user || "-",
+        p.cpu.toFixed(1),
+        fmtBytes(p.mem),
+        p.name,
+      ];
+      for (const value of cells) {
+        const td = document.createElement("td");
+        td.textContent = value;
+        tr.appendChild(td);
+      }
       tr.addEventListener("click", () => {
         selectedIdx = idx;
         render();
@@ -172,13 +187,17 @@ export function openVeilTop(
     selRow?.scrollIntoView({ block: "nearest" });
   };
 
+  let refreshing = false;
   const refresh = async () => {
-    if (closed) return;
+    if (closed || refreshing || document.hidden) return;
+    refreshing = true;
     try {
       lastSnap = await invoke<SysmonSnapshot>("sysmon_snapshot");
       if (!closed) render();
     } catch (err) {
       header.textContent = `veiltop  ·  error: ${err}`;
+    } finally {
+      refreshing = false;
     }
   };
 

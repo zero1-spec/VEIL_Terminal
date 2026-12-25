@@ -228,6 +228,27 @@ body {
   height: 100%;
 }
 
+.sb-left {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sb-left::-webkit-scrollbar {
+  display: none;
+}
+
+.sb-right {
+  flex: none;
+}
+
+@media (max-width: 560px) {
+  .sb-center,
+  .sb-dur {
+    display: none;
+  }
+}
+
 .sb-center {
   flex: 1;
   min-width: 0;

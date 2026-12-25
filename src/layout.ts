@@ -125,11 +125,14 @@ function renderNodeInto(node: LayoutNode, panes: Map<string, Pane>, container: H
       divider.removeEventListener("pointermove", move);
       divider.removeEventListener("pointerup", endDrag);
       divider.removeEventListener("pointercancel", endDrag);
-      divider.releasePointerCapture(capturedId);
+      divider.removeEventListener("lostpointercapture", endDrag);
+      if (divider.hasPointerCapture(capturedId)) {
+        divider.releasePointerCapture(capturedId);
+      }
       capturedId = 0;
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      line.style.background = "var(--accent)";
+      line.style.background = "var(--dim)";
     };
 
     const move = (ev: PointerEvent) => {
@@ -156,6 +159,7 @@ function renderNodeInto(node: LayoutNode, panes: Map<string, Pane>, container: H
       divider.addEventListener("pointermove", move);
       divider.addEventListener("pointerup", endDrag);
       divider.addEventListener("pointercancel", endDrag);
+      divider.addEventListener("lostpointercapture", endDrag);
       document.body.style.cursor = isRow ? "col-resize" : "row-resize";
       document.body.style.userSelect = "none";
     });
@@ -229,38 +233,36 @@ export function getNeighbourPane(tab: Tab, direction: "left" | "right" | "up" | 
   const path = findPanePath(tab.root, tab.activePaneId);
   if (!path || path.length === 0) return null;
 
-  // Walk up the path to find a split where this pane has a sibling.
+  const wantAxis: LayoutDirection = direction === "left" || direction === "right" ? "row" : "column";
+  const wantFromIndex: 0 | 1 = direction === "right" || direction === "down" ? 0 : 1;
+
+  // Walk up the path to find a split along the requested axis with a sibling in that direction.
   for (let i = path.length - 1; i >= 0; i--) {
     const { node, childIndex } = path[i];
     if (node.type !== "split") continue;
+    if (node.direction !== wantAxis || childIndex !== wantFromIndex) continue;
 
     const sibling = childIndex === 0 ? node.b : node.a;
     if (sibling.type === "leaf") {
       return tab.panes.get(sibling.paneId) ?? null;
     }
-    // Sibling is a split: find the extreme leaf in it.
-    return getExtremeLeaf(tab, sibling, direction, childIndex === 0);
+    return getExtremeLeaf(tab, sibling, wantAxis, wantFromIndex === 0);
   }
   return null;
 }
 
-function getExtremeLeaf(tab: Tab, node: LayoutNode, direction: "left" | "right" | "up" | "down", fromLeftOrTop: boolean): Pane | null {
+function getExtremeLeaf(
+  tab: Tab,
+  node: LayoutNode,
+  axis: LayoutDirection,
+  pickFirst: boolean
+): Pane | null {
   let current: LayoutNode = node;
   while (current.type === "split") {
-    const isRow = current.direction === "row";
-    const movingHorizontal = direction === "left" || direction === "right";
-    if (movingHorizontal) {
-      if (isRow) {
-        current = fromLeftOrTop ? current.b : current.a;
-      } else {
-        current = fromLeftOrTop ? current.a : current.b;
-      }
+    if (current.direction === axis) {
+      current = pickFirst ? current.a : current.b;
     } else {
-      if (isRow) {
-        current = fromLeftOrTop ? current.b : current.a;
-      } else {
-        current = fromLeftOrTop ? current.a : current.b;
-      }
+      current = current.a;
     }
   }
   return tab.panes.get(current.paneId) ?? null;

@@ -319,6 +319,9 @@ let themeHandlers: {
   list: () => string[];
   get: () => string;
   set: (name: string) => void;
+  getAccent?: () => string | null;
+  setAccent?: (hex: string | null) => void;
+  getSwatches?: (name: string) => string[];
 } | null = null;
 let fastfetchActions: {
   detect: () => Promise<string | null>;
@@ -361,8 +364,35 @@ export function setThemeHandlers(h: {
   list: () => string[];
   get: () => string;
   set: (name: string) => void;
+  getAccent?: () => string | null;
+  setAccent?: (hex: string | null) => void;
+  getSwatches?: (name: string) => string[];
 }): void {
   themeHandlers = h;
+}
+
+const OPACITY_STORAGE_KEY = "veil:opacity";
+
+export function loadOpacity(): number {
+  try {
+    const raw = localStorage.getItem(OPACITY_STORAGE_KEY);
+    const parsed = raw ? parseInt(raw, 10) : 100;
+    if (Number.isFinite(parsed)) return Math.max(60, Math.min(100, parsed));
+  } catch {
+    // Ignore storage errors.
+  }
+  return 100;
+}
+
+export function applyOpacity(pct: number): void {
+  const clamped = Math.max(60, Math.min(100, Math.round(pct)));
+  const app = document.getElementById("app");
+  if (app) app.style.opacity = String(clamped / 100);
+  try {
+    localStorage.setItem(OPACITY_STORAGE_KEY, String(clamped));
+  } catch {
+    // Ignore storage errors.
+  }
 }
 
 export function setFastfetchActions(a: {
@@ -375,7 +405,8 @@ export function setFastfetchActions(a: {
 
 export function applySettings(s: VeilSettings): void {
   const root = document.documentElement;
-  root.style.setProperty("--border-w", `${s.borderWidth}px`);
+  root.style.setProperty("--border-w", `${Math.max(0, Math.min(4, s.borderWidth))}px`);
+  applyOpacity(loadOpacity());
   backdropCallback?.(s.atmosphere, s.motion);
   cursorCallback?.(s.cursorStyle, s.cursorBlink);
   veilfetchSyncCallback?.(s.veilfetch);
@@ -404,11 +435,7 @@ export function closeSettings(): void {
   }
   overlay.remove();
   overlay = null;
-  if (onClose) {
-    const cb = onClose;
-    onClose = null;
-    cb();
-  }
+  onClose?.();
 }
 
 export function toggleSettings(): void {
@@ -469,9 +496,13 @@ function openSettings(): void {
   });
 
   const box = document.createElement("div");
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", "Veil settings");
   Object.assign(box.style, {
-    width: "min(460px, 92vw)",
-    maxHeight: "84vh",
+    width: "min(460px, calc(100vw - 20px))",
+    maxHeight: "calc(100vh - 28px)",
+    boxSizing: "border-box",
     overflowY: "auto",
     padding: "16px",
     borderRadius: "8px",
@@ -591,12 +622,14 @@ function openSettings(): void {
   addSection("Look");
 
   let themeSelect: HTMLSelectElement | null = null;
+  let accentInput: HTMLInputElement | null = null;
+  let renderSwatches = (_name: string) => {};
   if (themeHandlers) {
     const row = document.createElement("div");
-    Object.assign(row.style, { display: "flex", alignItems: "center", gap: "10px" });
+    Object.assign(row.style, { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" });
     const lbl = document.createElement("div");
     lbl.textContent = "Theme";
-    Object.assign(lbl.style, { color: "var(--fg)", width: "140px", flexShrink: "0" });
+    Object.assign(lbl.style, { color: "var(--fg)", width: "min(140px, 38%)", flexShrink: "0" });
     row.appendChild(lbl);
 
     const sel = makeSelect();
@@ -607,14 +640,123 @@ function openSettings(): void {
       sel.appendChild(opt);
     }
     sel.value = themeHandlers.get();
+
+    const swatchRow = document.createElement("div");
+    Object.assign(swatchRow.style, {
+      display: "flex",
+      alignItems: "center",
+      gap: "4px",
+      marginLeft: "auto",
+      paddingLeft: "4px",
+    });
+
+    renderSwatches = (name: string) => {
+      swatchRow.replaceChildren();
+      const colors = themeHandlers?.getSwatches?.(name) ?? [];
+      for (const c of colors) {
+        const dot = document.createElement("span");
+        Object.assign(dot.style, {
+          width: "12px",
+          height: "12px",
+          borderRadius: "3px",
+          background: c,
+          border: "1px solid color-mix(in srgb, var(--fg) 20%, transparent)",
+          display: "inline-block",
+        });
+        swatchRow.appendChild(dot);
+      }
+    };
+    renderSwatches(sel.value);
+
     sel.addEventListener("change", () => {
       themeHandlers?.set(sel.value);
+      renderSwatches(sel.value);
       fastfetchSyncCallback?.(current.fastfetch);
     });
     row.appendChild(sel);
     box.appendChild(row);
+    box.appendChild(swatchRow);
     themeSelect = sel;
+
+    if (themeHandlers.setAccent && themeHandlers.getAccent) {
+      const accRow = document.createElement("div");
+      Object.assign(accRow.style, { display: "flex", alignItems: "center", gap: "10px" });
+      const accLbl = document.createElement("div");
+      accLbl.textContent = "Custom accent";
+      Object.assign(accLbl.style, { color: "var(--fg)", width: "min(140px, 38%)", flexShrink: "0" });
+      accRow.appendChild(accLbl);
+
+      const picker = document.createElement("input");
+      picker.type = "color";
+      picker.setAttribute("aria-label", "Custom accent color");
+      picker.value = themeHandlers.getAccent() ?? (themeHandlers.getSwatches?.(sel.value)?.[2] || "#b4befe");
+      Object.assign(picker.style, {
+        width: "40px",
+        height: "24px",
+        padding: "0",
+        border: "1px solid var(--dim)",
+        borderRadius: "4px",
+        background: "transparent",
+        cursor: "pointer",
+      });
+      picker.addEventListener("input", () => {
+        themeHandlers?.setAccent?.(picker.value);
+        renderSwatches(sel.value);
+      });
+      accentInput = picker;
+
+      const clearAcc = document.createElement("button");
+      clearAcc.type = "button";
+      clearAcc.textContent = "Reset accent";
+      Object.assign(clearAcc.style, {
+        padding: "3px 8px",
+        borderRadius: "4px",
+        border: "1px solid var(--dim)",
+        background: "transparent",
+        color: "var(--dim)",
+        fontFamily: "inherit",
+        fontSize: "11px",
+        cursor: "pointer",
+      });
+      clearAcc.addEventListener("click", () => {
+        themeHandlers?.setAccent?.(null);
+        const fallback = themeHandlers?.getSwatches?.(sel.value)?.[2] || "#b4befe";
+        picker.value = fallback;
+        renderSwatches(sel.value);
+      });
+
+      accRow.appendChild(picker);
+      accRow.appendChild(clearAcc);
+      box.appendChild(accRow);
+    }
   }
+
+  // Opacity slider (persisted independently in localStorage)
+  const opRow = document.createElement("div");
+  Object.assign(opRow.style, { display: "flex", alignItems: "center", gap: "10px" });
+  const opLbl = document.createElement("div");
+  opLbl.textContent = "Window opacity";
+  Object.assign(opLbl.style, { color: "var(--fg)", width: "min(140px, 38%)", flexShrink: "0" });
+  const opInput = document.createElement("input");
+  opInput.type = "range";
+  opInput.min = "60";
+  opInput.max = "100";
+  opInput.setAttribute("aria-label", "Window opacity");
+  const initialOp = loadOpacity();
+  opInput.value = String(initialOp);
+  opInput.style.flex = "1";
+  const opVal = document.createElement("span");
+  opVal.textContent = `${initialOp}%`;
+  Object.assign(opVal.style, { color: "var(--accent)", width: "36px", textAlign: "right", fontSize: "12px" });
+  opInput.addEventListener("input", () => {
+    const v = parseInt(opInput.value, 10);
+    opVal.textContent = `${v}%`;
+    applyOpacity(v);
+  });
+  opRow.appendChild(opLbl);
+  opRow.appendChild(opInput);
+  opRow.appendChild(opVal);
+  box.appendChild(opRow);
 
   const atmosphereInput = addRow("Atmosphere", 0, 10, (s) => s.atmosphere, (v, s) => {
     s.atmosphere = v;
@@ -1230,9 +1372,17 @@ function openSettings(): void {
     startupToggle.valueEl.textContent = current.runAtStartup ? "on" : "off";
     syncSystemInfoUI();
     if (themeSelect && themeHandlers) {
+      themeHandlers.setAccent?.(null);
       themeHandlers.set("catppuccin");
       themeSelect.value = "catppuccin";
+      renderSwatches("catppuccin");
+      if (accentInput) {
+        accentInput.value = themeHandlers.getSwatches?.("catppuccin")?.[2] || "#b4befe";
+      }
     }
+    opInput.value = "100";
+    opVal.textContent = "100%";
+    applyOpacity(100);
     applySettings(current);
     saveSettings(current);
   });

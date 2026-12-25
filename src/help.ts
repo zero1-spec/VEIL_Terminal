@@ -13,8 +13,12 @@ export function setHelpOnClose(cb: () => void): void {
 
 function buildContent(): HTMLElement {
   const box = document.createElement("div");
-  box.style.maxWidth = "560px";
-  box.style.maxHeight = "80vh";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", "Veil keyboard shortcuts");
+  box.style.width = "min(560px, calc(100vw - 24px))";
+  box.style.maxHeight = "calc(100vh - 32px)";
+  box.style.boxSizing = "border-box";
   box.style.overflowY = "auto";
   box.style.padding = "16px";
   box.style.borderRadius = "8px";
@@ -102,7 +106,7 @@ function buildContent(): HTMLElement {
 
     const list = document.createElement("div");
     list.style.display = "grid";
-    list.style.gridTemplateColumns = "160px 1fr";
+    list.style.gridTemplateColumns = "repeat(auto-fit, minmax(180px, 1fr))";
     list.style.gap = "6px 12px";
     list.style.fontSize = "13px";
     for (const [key, desc] of items) {
@@ -111,6 +115,7 @@ function buildContent(): HTMLElement {
       k.style.color = "var(--accent)";
       k.style.fontFamily = '"JetBrains Mono", "Cascadia Mono", Consolas, monospace';
       k.style.fontSize = "12px";
+      k.style.overflowWrap = "anywhere";
       list.appendChild(k);
       const d = document.createElement("div");
       d.textContent = desc;
@@ -155,39 +160,40 @@ export function toggleHelp(): void {
   document.body.appendChild(backdrop);
   overlay = backdrop;
 
+  const handler = (e: KeyboardEvent) => {
+    if (e.code === "Escape" || e.code === "F1") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) close();
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   const close = () => {
     if (!overlay) return;
+    window.removeEventListener("keydown", handler, true);
     overlay.remove();
     overlay = null;
-    if (onClose) {
-      const cb = onClose;
-      onClose = null;
-      cb();
-    }
+    onClose?.();
   };
 
   backdrop.addEventListener("click", (ev) => {
     if (ev.target === backdrop) close();
   });
 
-  const handler = (e: KeyboardEvent) => {
-    if (e.code === "Escape" || e.code === "F1") {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-  };
   window.addEventListener("keydown", handler, true);
-
   (overlay as unknown as { __close?: () => void }).__close = close;
 }
 
 export function closeHelp(): void {
   if (!overlay) return;
   const close = (overlay as unknown as { __close?: () => void }).__close;
-  if (close) close();
-  overlay = null;
+  if (close) {
+    close();
+  } else {
+    overlay.remove();
+    overlay = null;
+  }
 }
