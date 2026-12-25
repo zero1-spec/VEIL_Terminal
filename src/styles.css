@@ -87,7 +87,8 @@ body {
   overflow: hidden;
   position: relative;
   isolation: isolate;
-  padding: 8px;
+  padding: var(--veil-padding, 8px);
+  opacity: var(--veil-opacity, 1);
   gap: 6px;
   border: var(--border-w, 1px) solid var(--accent);
   border-radius: 8px;
@@ -110,6 +111,10 @@ body {
 .xterm-screen,
 .xterm-rows {
   background-color: transparent !important;
+}
+
+.xterm-rows {
+  font-variant-ligatures: var(--veil-ligatures, normal);
 }
 
 /* Thin themed scrollbar for xterm. */
@@ -832,4 +837,331 @@ body {
     padding: 12px;
   }
 }
+
+/* veilcat (image & sticker viewer) */
+.vcat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vcat-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  border-radius: 6px;
+  border: 1px solid var(--selection);
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+.vcat-stage.drag-over {
+  border-color: var(--accent);
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+}
+
+.vcat-bg-transparent {
+  background: transparent;
+}
+
+.vcat-bg-dark {
+  background-color: #11111b;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.06) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.06) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.06) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.06) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.vcat-bg-light {
+  background-color: #e6e9ef;
+  background-image:
+    linear-gradient(45deg, rgba(0, 0, 0, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(0, 0, 0, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(0, 0, 0, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(0, 0, 0, 0.08) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.vcat-media {
+  display: block;
+  object-fit: contain;
+}
+
+.vcat-drop-hint {
+  color: var(--dim);
+  text-align: center;
+  max-width: 360px;
+  line-height: 1.5;
+  padding: 16px;
+}
+
+/* veildiff (side-by-side & unified diff viewer) */
+.vd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vd-stats {
+  color: var(--fg);
+  background: var(--selection);
+  border-radius: 4px;
+  padding: 1px 7px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.vd-edit-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.vd-textarea {
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  box-sizing: border-box;
+  resize: none;
+  background: color-mix(in srgb, var(--selection) 45%, var(--bg));
+  color: var(--fg);
+  border: 1px solid var(--dim);
+  border-radius: 6px;
+  padding: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.vd-textarea:focus {
+  border-color: var(--accent);
+}
+
+.vd-edit-bar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.vd-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--selection);
+  border-radius: 6px;
+}
+
+.vd-empty {
+  color: var(--dim);
+  text-align: center;
+  padding: 24px 12px;
+}
+
+.vd-sbs {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.vd-sbs-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid color-mix(in srgb, var(--selection) 40%, transparent);
+}
+
+.vd-cell {
+  display: flex;
+  min-width: 0;
+  padding: 1px 6px;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.vd-cell::-webkit-scrollbar {
+  display: none;
+}
+
+.vd-left {
+  border-right: 1px solid var(--selection);
+}
+
+.vd-unified {
+  display: flex;
+  flex-direction: column;
+}
+
+.vd-uline {
+  display: flex;
+  gap: 8px;
+  padding: 1px 6px;
+  min-width: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--selection) 30%, transparent);
+}
+
+.vd-ln {
+  flex: none;
+  width: 28px;
+  text-align: right;
+  color: var(--dim);
+  user-select: none;
+  font-size: 11px;
+}
+
+.vd-sym {
+  flex: none;
+  width: 12px;
+  color: var(--dim);
+  user-select: none;
+}
+
+.vd-txt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  flex: 1;
+}
+
+.vd-cell.add,
+.vd-uline.add {
+  background: color-mix(in srgb, var(--ansi-2) 18%, transparent);
+}
+
+.vd-cell.del,
+.vd-uline.del {
+  background: color-mix(in srgb, var(--ansi-1) 18%, transparent);
+}
+
+.vd-cell.chg {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.vd-cell.pad {
+  background: color-mix(in srgb, var(--selection) 25%, transparent);
+  opacity: 0.6;
+}
+
+.vd-row-focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+@media (max-width: 640px) {
+  .vd-edit-grid {
+    grid-template-columns: 1fr;
+  }
+  .vd-sbs-row {
+    grid-template-columns: 1fr;
+  }
+  .vd-left {
+    border-right: none;
+    border-bottom: 1px dashed color-mix(in srgb, var(--selection) 65%, transparent);
+  }
+}
+
+/* veil.conf editor modal */
+.conf-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+.conf-dialog {
+  width: min(620px, 100%);
+  max-height: calc(100vh - 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--bg);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.conf-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.conf-title {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.conf-sub {
+  color: var(--dim);
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.conf-textarea {
+  width: 100%;
+  min-height: 260px;
+  max-height: 55vh;
+  box-sizing: border-box;
+  resize: vertical;
+  background: color-mix(in srgb, var(--selection) 45%, var(--bg));
+  color: var(--fg);
+  border: 1px solid var(--dim);
+  border-radius: 6px;
+  padding: 10px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  outline: none;
+}
+
+.conf-textarea:focus {
+  border-color: var(--accent);
+}
+
+.conf-status {
+  color: var(--dim);
+  font-size: 11px;
+  min-height: 16px;
+}
+
+.conf-status.ok {
+  color: var(--ansi-2);
+}
+
+.conf-status.err {
+  color: var(--ansi-1);
+}
+
+.conf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 

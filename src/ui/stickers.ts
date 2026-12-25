@@ -410,6 +410,11 @@ function createDefaultVeilLogoSvg(size = 48): SVGSVGElement {
   return svg;
 }
 
+export function createStickerSvgElement(id: string, size = 220): SVGSVGElement {
+  const preset = getStickerPreset(id);
+  return preset ? createPresetSvg(preset, size) : createDefaultVeilLogoSvg(size);
+}
+
 export function closeStickers(): void {
   if (!overlay) return;
   if (keydownHandler) {

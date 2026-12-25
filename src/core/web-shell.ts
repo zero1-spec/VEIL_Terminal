@@ -6,11 +6,25 @@
 import { getCurrentTheme, getTheme, hexToRgb, THEME_ORDER } from "./themes";
 import { getUptimeSeconds } from "./web-sim";
 import {
+  CONFIG_KEYS,
+  downloadVeilConf,
+  loadVeilConfig,
+  resetVeilConfig,
+  saveVeilConfig,
+  serializeVeilConf,
+  validateConfigValue,
+  type VeilConfig,
+} from "./config";
+import {
   CUSTOM_STICKER_ID,
+  DEFAULT_STICKER_ID,
+  STICKER_PRESETS,
   getCustomStickerAnsiLines,
   getSelectedStickerId,
   getStickerPreset,
 } from "../ui/stickers";
+import { stageCatPayload } from "../tools/veilcat";
+import { stageDiffPayload } from "../tools/veildiff";
 
 export interface WebShellInfo {
   id: string;
@@ -189,11 +203,14 @@ function saveCwd(cwd: string[]): void {
 const KNOWN_COMMANDS = [
   "help", "man", "clear", "cls", "ls", "dir", "cd", "pwd", "cat", "type",
   "echo", "mkdir", "touch", "write", "rm", "reset-fs",
-  "date", "whoami", "hostname", "uname", "ver", "history", "theme", "open",
+  "date", "whoami", "hostname", "uname", "ver", "history", "theme", "config", "open",
   "veilfetch", "fastfetch", "neofetch", "stickers",
+  "veilcat", "icat", "veildiff", "diff",
   "veilclock", "peaclock", "veilwave", "cava", "veiltop", "htop",
   "veilmatrix", "matrix", "exit",
 ];
+
+const CONFIG_SUBCOMMANDS = ["show", "get", "set", "reset", "export", "edit"];
 
 const MAN_PAGES: Record<string, string> = {
   ls: "ls [path] — List directory contents (alias: dir). Supports Tab path completion.",
@@ -208,7 +225,8 @@ const MAN_PAGES: Record<string, string> = {
   rm: "rm <path> — Remove a file or directory from the virtual filesystem.",
   "reset-fs": "reset-fs — Restore the default virtual filesystem and clear saved edits.",
   theme: `theme [name|next] — Show active theme or switch to: ${THEME_ORDER.join(", ")}.`,
-  open: "open <tool> — Launch a built-in tool: veilclock, veilwave, veiltop, veilmatrix, stickers, or veilfetch.",
+  config: "config <show|get|set|reset|export|edit> — Manage Kitty-style veil.conf settings live.",
+  open: "open <tool> — Launch a built-in tool: veilclock, veilwave, veiltop, veilmatrix, veilcat, veildiff, stickers, or veilfetch.",
   uname: "uname [-a] — Print system/runtime info (pass -a for full details).",
   whoami: "whoami — Print the active shell user.",
   date: "date — Print current local date and time.",
@@ -217,6 +235,10 @@ const MAN_PAGES: Record<string, string> = {
   veilfetch: "veilfetch [--sticker] — Display themed Veil logo and system summary, or open the Sticker Gallery.",
   fastfetch: "fastfetch — Alias for themed system summary.",
   stickers: "stickers — Open the original veilfetch Sticker Gallery modal (also: veilfetch --sticker).",
+  veilcat: "veilcat [sticker-id|path] — Open crisp inline image/sticker viewer (alias: icat). Supports drag-and-drop PNG/JPG/WebP/SVG.",
+  icat: "icat [sticker-id|path] — Alias for veilcat.",
+  veildiff: "veildiff [fileA fileB] — Open side-by-side/unified diff viewer (alias: diff). Omit args for editable compare mode.",
+  diff: "diff [fileA fileB] — Alias for veildiff.",
   veilclock: "veilclock — Open the fullscreen clock, timer, and stopwatch overlay.",
   veilwave: "veilwave — Open the audio spectrum visualizer overlay.",
   veiltop: "veiltop — Open the interactive process monitor overlay.",
@@ -226,7 +248,7 @@ const MAN_PAGES: Record<string, string> = {
   exit: "exit — Close the current shell session / pane.",
 };
 
-const OPEN_TARGETS = ["veilclock", "veilwave", "veiltop", "veilmatrix", "stickers", "veilfetch"];
+const OPEN_TARGETS = ["veilclock", "veilwave", "veiltop", "veilmatrix", "veilcat", "veildiff", "stickers", "veilfetch"];
 
 function getVfsNode(root: VfsNode, segments: string[]): VfsNode | null {
   let node: VfsNode = root;
@@ -527,6 +549,28 @@ export class WebShellManager {
       this.applyCompletion(s, head, matches, token, afterCursor, false);
       return;
     }
+    if (cmd === "config") {
+      const tokensAfterCmd = beforeCursor.slice(0, lastSpace).trim().split(/\s+/);
+      if (tokensAfterCmd.length === 1) {
+        const matches = CONFIG_SUBCOMMANDS.filter((k) => k.startsWith(token.toLowerCase()));
+        this.applyCompletion(s, head, matches, token, afterCursor, false);
+        return;
+      }
+      const sub = tokensAfterCmd[1]?.toLowerCase();
+      if (tokensAfterCmd.length === 2 && (sub === "get" || sub === "set")) {
+        const matches = CONFIG_KEYS.filter((k) => k.startsWith(token.toLowerCase()));
+        this.applyCompletion(s, head, matches, token, afterCursor, false);
+        return;
+      }
+    }
+    if (cmd === "veilcat" || cmd === "icat") {
+      const stickerIds = [DEFAULT_STICKER_ID, CUSTOM_STICKER_ID, ...STICKER_PRESETS.map((p) => p.id)];
+      const stickerMatches = stickerIds.filter((k) => k.startsWith(token.toLowerCase()));
+      if (stickerMatches.length > 0 && !token.includes("/") && !token.includes("\\")) {
+        this.applyCompletion(s, head, stickerMatches, token, afterCursor, false);
+        return;
+      }
+    }
 
     // Virtual filesystem path completion
     const normalized = token.replace(/\\/g, "/");
@@ -611,11 +655,11 @@ export class WebShellManager {
           this.transport.write(
             s.id,
             `\x1b[1mVeil Web Shell — Built-in commands\x1b[0m\r\n` +
-              `  \x1b[36mTools:\x1b[0m   veilfetch [--sticker], fastfetch, stickers, veilclock, veilwave, veiltop, veilmatrix, open <tool>\r\n` +
+              `  \x1b[36mTools:\x1b[0m   veilfetch [--sticker], veilcat [id|path], veildiff [a b], stickers, veilclock, veilwave, veiltop, veilmatrix\r\n` +
               `  \x1b[36mFiles:\x1b[0m   ls, dir, cd, pwd, cat, mkdir, touch, write, rm, echo (> / >>), reset-fs\r\n` +
-              `  \x1b[36mSystem:\x1b[0m  theme <name|next>, whoami, hostname, uname -a, date, history [-c], man <cmd>\r\n` +
+              `  \x1b[36mSystem:\x1b[0m  theme <name|next>, config <show|get|set|reset|export|edit>, whoami, uname -a, date, history [-c], man <cmd>\r\n` +
               `  \x1b[36mShell:\x1b[0m   clear/cls, help [cmd], exit\r\n` +
-              `\r\n\x1b[2mTips: Press Tab to complete commands, themes, and file paths. VFS & history persist locally.\x1b[0m\r\n`
+              `\r\n\x1b[2mTips: Press Tab to complete commands, themes, config keys, stickers, and file paths. VFS & history persist locally.\x1b[0m\r\n`
           );
         }
         break;
@@ -876,6 +920,58 @@ export class WebShellManager {
         break;
       }
 
+      case "config": {
+        const subParts = argStr ? argStr.split(/\s+/) : ["show"];
+        const sub = subParts[0].toLowerCase();
+        const cfg = loadVeilConfig();
+
+        if (sub === "show") {
+          const text = serializeVeilConf(cfg).replace(/\n/g, "\r\n");
+          this.transport.write(s.id, text);
+        } else if (sub === "edit") {
+          this.transport.write(s.id, `\x1b]777;veil;config-editor\x07`);
+        } else if (sub === "export") {
+          downloadVeilConf(cfg);
+          this.transport.write(s.id, `\x1b[32mExported veil.conf.\x1b[0m\r\n`);
+        } else if (sub === "reset") {
+          resetVeilConfig();
+          this.transport.write(s.id, `\x1b]777;veil;config-sync\x07`);
+          this.transport.write(s.id, `\x1b[32mReset veil.conf to defaults.\x1b[0m\r\n`);
+        } else if (sub === "get") {
+          const key = subParts[1]?.toLowerCase();
+          if (!key || !CONFIG_KEYS.includes(key as keyof VeilConfig)) {
+            this.transport.write(s.id, `\x1b[31mUsage: config get <${CONFIG_KEYS.join("|")}>\x1b[0m\r\n`);
+            exitCode = 1;
+          } else {
+            this.transport.write(s.id, `${String(cfg[key as keyof VeilConfig])}\r\n`);
+          }
+        } else if (sub === "set") {
+          const key = subParts[1]?.toLowerCase();
+          const valRaw = subParts.slice(2).join(" ");
+          if (!key || !valRaw || !CONFIG_KEYS.includes(key as keyof VeilConfig)) {
+            this.transport.write(s.id, `\x1b[31mUsage: config set <key> <value>\x1b[0m\r\n`);
+            exitCode = 1;
+          } else {
+            const res = validateConfigValue(key as keyof VeilConfig, valRaw);
+            if (!res.ok) {
+              this.transport.write(s.id, `\x1b[31mconfig: ${res.error}\x1b[0m\r\n`);
+              exitCode = 1;
+            } else {
+              (cfg as unknown as Record<string, unknown>)[key] = res.value;
+              if (!saveVeilConfig(cfg)) {
+                this.transport.write(s.id, `\x1b[33mWarning: could not persist veil.conf to localStorage.\x1b[0m\r\n`);
+              }
+              this.transport.write(s.id, `\x1b]777;veil;config-sync\x07`);
+              this.transport.write(s.id, `\x1b[36m${key}\x1b[0m = ${String(res.value)}\r\n`);
+            }
+          }
+        } else {
+          this.transport.write(s.id, `\x1b[31mUsage: config <${CONFIG_SUBCOMMANDS.join("|")}>\x1b[0m\r\n`);
+          exitCode = 1;
+        }
+        break;
+      }
+
       case "open": {
         const target = argStr.toLowerCase();
         if (target === "veilfetch" || target === "fastfetch") {
@@ -885,6 +981,8 @@ export class WebShellManager {
           target === "veilwave" ||
           target === "veiltop" ||
           target === "veilmatrix" ||
+          target === "veilcat" ||
+          target === "veildiff" ||
           target === "stickers"
         ) {
           this.transport.write(s.id, `\x1b]777;veil;${target}\x07`);
@@ -895,6 +993,78 @@ export class WebShellManager {
           );
           exitCode = 1;
         }
+        break;
+      }
+
+      case "veilcat":
+      case "icat": {
+        if (!argStr) {
+          stageCatPayload({ kind: "empty", label: "Image Viewer" });
+          this.transport.write(s.id, `\x1b]777;veil;veilcat\x07`);
+          break;
+        }
+        const cleaned = argStr.replace(/^["']|["']$/g, "").trim();
+        const segs = resolveSegments(s.cwd, cleaned);
+        const node = getVfsNode(this.vfs, segs);
+        if (node && node.type === "file") {
+          const content = (node.content ?? "").trim();
+          if (content.startsWith("data:image/")) {
+            stageCatPayload({ kind: "data-url", label: cleaned, data: content, format: "DATA URL" });
+          } else if (content.includes("<svg")) {
+            stageCatPayload({ kind: "svg-text", label: cleaned, data: content, format: "SVG" });
+          } else {
+            this.transport.write(s.id, `\x1b[31m${cmd}: '${cleaned}' is not an SVG or image data URL.\x1b[0m\r\n`);
+            exitCode = 1;
+            break;
+          }
+        } else if (cleaned.startsWith("data:image/")) {
+          stageCatPayload({ kind: "data-url", label: "inline image", data: cleaned, format: "DATA URL" });
+        } else {
+          stageCatPayload({ kind: "sticker", label: cleaned, target: cleaned });
+        }
+        this.transport.write(s.id, `\x1b]777;veil;veilcat\x07`);
+        break;
+      }
+
+      case "veildiff":
+      case "diff": {
+        if (!argStr) {
+          stageDiffPayload({
+            labelA: "Original",
+            labelB: "Modified",
+            textA: "",
+            textB: "",
+            editable: true,
+          });
+          this.transport.write(s.id, `\x1b]777;veil;veildiff\x07`);
+          break;
+        }
+        const dParts = argStr.split(/\s+/);
+        if (dParts.length < 2) {
+          this.transport.write(s.id, `\x1b[31mUsage: ${cmd} <fileA> <fileB>  (or omit args for editable compare)\x1b[0m\r\n`);
+          exitCode = 1;
+          break;
+        }
+        const nodeA = getVfsNode(this.vfs, resolveSegments(s.cwd, dParts[0]));
+        const nodeB = getVfsNode(this.vfs, resolveSegments(s.cwd, dParts[1]));
+        if (!nodeA || nodeA.type !== "file") {
+          this.transport.write(s.id, `\x1b[31m${cmd}: cannot read '${dParts[0]}'\x1b[0m\r\n`);
+          exitCode = 1;
+          break;
+        }
+        if (!nodeB || nodeB.type !== "file") {
+          this.transport.write(s.id, `\x1b[31m${cmd}: cannot read '${dParts[1]}'\x1b[0m\r\n`);
+          exitCode = 1;
+          break;
+        }
+        stageDiffPayload({
+          labelA: dParts[0],
+          labelB: dParts[1],
+          textA: nodeA.content ?? "",
+          textB: nodeB.content ?? "",
+          editable: true,
+        });
+        this.transport.write(s.id, `\x1b]777;veil;veildiff\x07`);
         break;
       }
 

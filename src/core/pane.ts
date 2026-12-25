@@ -3,6 +3,7 @@ import { Terminal, IMarker, IDecoration } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { invoke } from "./tauri-bridge";
 import { buildXtermTheme, getCurrentTheme, getTheme } from "./themes";
+import { loadVeilConfig } from "./config";
 import { handleTabShortcut } from "./tabs";
 
 export interface Pane {
@@ -26,6 +27,7 @@ export interface PaneHooks {
   onCwdChange?: (pane: Pane, cwd: string) => void;
   onLaunchTool?: (pane: Pane, tool: string) => void;
   onThemeChange?: (themeName: string) => void;
+  onConfigSync?: () => void;
   getLogoUrl?: () => Promise<string | null>;
 }
 
@@ -46,31 +48,13 @@ export function createPane(parent: HTMLElement): Pane {
   container.style.minHeight = "0";
   parent.appendChild(container);
 
-  const savedSize = parseInt(localStorage.getItem("veil:fontSize") ?? "", 10);
-  const fontSize = Number.isFinite(savedSize) ? Math.min(32, Math.max(8, savedSize)) : 14;
-
-  let cursorStyle: "block" | "bar" | "underline" = "block";
-  let cursorBlink = true;
-  try {
-    const raw = localStorage.getItem("veil:settings");
-    if (raw) {
-      const parsed = JSON.parse(raw) as { cursorStyle?: string; cursorBlink?: boolean };
-      if (parsed.cursorStyle === "bar" || parsed.cursorStyle === "underline") {
-        cursorStyle = parsed.cursorStyle;
-      }
-      if (typeof parsed.cursorBlink === "boolean") {
-        cursorBlink = parsed.cursorBlink;
-      }
-    }
-  } catch {
-    // Ignore malformed settings.
-  }
+  const cfg = loadVeilConfig();
 
   const term = new Terminal({
-    fontFamily: '"JetBrainsMono Nerd Font", "JetBrains Mono", "Cascadia Mono", Consolas, monospace',
-    fontSize,
-    cursorStyle,
-    cursorBlink,
+    fontFamily: cfg.font_family,
+    fontSize: cfg.font_size,
+    cursorStyle: cfg.cursor_style,
+    cursorBlink: cfg.cursor_blink,
     allowProposedApi: true,
     allowTransparency: true,
     scrollback: 10000,
@@ -204,6 +188,10 @@ export function createPane(parent: HTMLElement): Pane {
     if (data.startsWith("veil;theme;")) {
       const name = data.slice("veil;theme;".length).trim();
       if (name) paneHooks.onThemeChange?.(name);
+      return true;
+    }
+    if (data === "veil;config-sync") {
+      paneHooks.onConfigSync?.();
       return true;
     }
     if (data.startsWith("veil;")) {

@@ -329,9 +329,22 @@ let fastfetchActions: {
   preview: (engine: FetchEngine) => void;
 } | null = null;
 let openStickerGalleryCb: (() => void) | null = null;
+let configActions: {
+  openEditor: () => void;
+  exportConf: () => void;
+  importConf: (text: string) => { ok: boolean; errors: string[] };
+} | null = null;
 
 export function setStickerGalleryCallback(cb: () => void): void {
   openStickerGalleryCb = cb;
+}
+
+export function setConfigActionsCallback(a: {
+  openEditor: () => void;
+  exportConf: () => void;
+  importConf: (text: string) => { ok: boolean; errors: string[] };
+}): void {
+  configActions = a;
 }
 let customLogoActions: {
   processFile: (file: File, opts: CustomLogoOptions, previewTarget: HTMLElement) => Promise<void>;
@@ -389,15 +402,23 @@ export function loadOpacity(): number {
   return 100;
 }
 
-export function applyOpacity(pct: number): void {
+let opacityCallback: ((pct: number) => void) | null = null;
+
+export function setOpacityCallback(cb: (pct: number) => void): void {
+  opacityCallback = cb;
+}
+
+export function applyOpacity(pct: number, notify = false): void {
   const clamped = Math.max(60, Math.min(100, Math.round(pct)));
+  document.documentElement.style.setProperty("--veil-opacity", String(clamped / 100));
   const app = document.getElementById("app");
-  if (app) app.style.opacity = String(clamped / 100);
+  if (app && app.style.opacity) app.style.opacity = "";
   try {
     localStorage.setItem(OPACITY_STORAGE_KEY, String(clamped));
   } catch {
     // Ignore storage errors.
   }
+  if (notify) opacityCallback?.(clamped);
 }
 
 export function setFastfetchActions(a: {
@@ -756,7 +777,7 @@ function openSettings(): void {
   opInput.addEventListener("input", () => {
     const v = parseInt(opInput.value, 10);
     opVal.textContent = `${v}%`;
-    applyOpacity(v);
+    applyOpacity(v, true);
   });
   opRow.appendChild(opLbl);
   opRow.appendChild(opInput);
@@ -774,6 +795,45 @@ function openSettings(): void {
     applySettings(current);
     saveSettings(current);
   });
+
+  if (configActions) {
+    const confRow = document.createElement("div");
+    Object.assign(confRow.style, { display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" });
+    const confLbl = document.createElement("div");
+    confLbl.textContent = "veil.conf";
+    Object.assign(confLbl.style, { color: "var(--fg)", width: "min(140px, 38%)", flexShrink: "0" });
+    const editBtn = makeButton("Edit");
+    editBtn.addEventListener("click", () => {
+      closeSettings();
+      configActions?.openEditor();
+    });
+    const expBtn = makeButton("Export");
+    expBtn.addEventListener("click", () => configActions?.exportConf());
+    const impInput = document.createElement("input");
+    impInput.type = "file";
+    impInput.accept = ".conf,.txt,text/plain";
+    impInput.style.display = "none";
+    const impBtn = makeButton("Import");
+    const impMsg = document.createElement("span");
+    impMsg.style.fontSize = "11px";
+    impMsg.style.color = "var(--dim)";
+    impBtn.addEventListener("click", () => impInput.click());
+    impInput.addEventListener("change", async () => {
+      const f = impInput.files?.[0];
+      impInput.value = "";
+      if (!f || !configActions) return;
+      try {
+        const res = configActions.importConf(await f.text());
+        impMsg.textContent = res.ok ? "Imported!" : res.errors[0] ?? "Invalid config";
+        impMsg.style.color = res.ok ? "var(--ansi-2)" : "var(--ansi-1)";
+      } catch (err) {
+        impMsg.textContent = String(err);
+        impMsg.style.color = "var(--ansi-1)";
+      }
+    });
+    confRow.append(confLbl, editBtn, impInput, impBtn, expBtn, impMsg);
+    box.appendChild(confRow);
+  }
 
   // --- TERMINAL ---
   addSection("Terminal");

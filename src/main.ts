@@ -28,6 +28,23 @@ import { openVeilClock } from "./tools/veilclock";
 import { openVeilWave } from "./tools/veilwave";
 import { openVeilTop } from "./tools/veiltop";
 import { openVeilMatrix } from "./tools/veilmatrix";
+import { openVeilCat, consumeCatPayload } from "./tools/veilcat";
+import { openVeilDiff, consumeDiffPayload } from "./tools/veildiff";
+import {
+  loadVeilConfig,
+  saveVeilConfig,
+  resetVeilConfig,
+  parseVeilConf,
+  serializeVeilConf,
+  applyVeilConfigVars,
+  downloadVeilConf,
+  VeilConfig,
+} from "./core/config";
+import {
+  openConfigEditor,
+  isConfigEditorOpen,
+  setConfigEditorCallbacks,
+} from "./ui/config-editor";
 import {
   isStickersOpen,
   openStickers,
@@ -47,6 +64,7 @@ import {
 import { openShellPicker as showShellPicker, isShellPickerOpen } from "./ui/shell-picker";
 import {
   loadSettings,
+  saveSettings,
   applySettings,
   toggleSettings,
   isSettingsOpen,
@@ -59,11 +77,13 @@ import {
   setFastfetchActions,
   setCustomLogoActions,
   setStickerGalleryCallback,
+  setConfigActionsCallback,
+  setOpacityCallback,
   VeilfetchSettings,
   FastfetchSettings,
 } from "./ui/settings";
 
-function applyThemeByName(name: string): void {
+function applyThemeByName(name: string, syncConf = true): void {
   const nextTheme = getTheme(name);
   if (!nextTheme) return;
   applyTheme(name);
@@ -75,6 +95,35 @@ function applyThemeByName(name: string): void {
   getCurrentWindow().setBackgroundColor(nextTheme.bg).catch(console.error);
   notifyBackdropThemeChange();
   syncVeilfetchConfig(loadSettings().veilfetch);
+  if (syncConf) {
+    const cfg = loadVeilConfig();
+    if (cfg.theme !== name) saveVeilConfig({ ...cfg, theme: name });
+  }
+}
+
+function applyVeilConfig(cfg: VeilConfig): void {
+  applyVeilConfigVars(cfg);
+  if (app && app.style.opacity) app.style.opacity = "";
+  setCustomAccent(cfg.accent === "none" ? null : cfg.accent);
+  applyThemeByName(cfg.theme, false);
+  const s = loadSettings();
+  if (s.cursorStyle !== cfg.cursor_style || s.cursorBlink !== cfg.cursor_blink) {
+    saveSettings({ ...s, cursorStyle: cfg.cursor_style, cursorBlink: cfg.cursor_blink });
+  }
+  tabs.forEach((tab) => {
+    tab.panes.forEach((pane) => {
+      pane.term.options.fontFamily = cfg.font_family;
+      pane.term.options.fontSize = cfg.font_size;
+      pane.term.options.cursorStyle = cfg.cursor_style;
+      pane.term.options.cursorBlink = cfg.cursor_blink;
+    });
+  });
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      tabs.forEach((tab) => tab.panes.forEach(fitAndResizePane));
+      focusActive();
+    });
+  });
 }
 
 function applyNextTheme(): void {
@@ -165,6 +214,7 @@ if (!app) {
 // Restore saved theme (or default Catppuccin) before creating the terminal
 // so CSS variables are ready when xterm reads them.
 initTheme();
+applyVeilConfigVars(loadVeilConfig());
 
 // Block the browser right-click context menu everywhere.
 document.addEventListener("contextmenu", (e) => e.preventDefault(), { capture: true });
@@ -217,6 +267,10 @@ function launchToolInPane(pane: Pane, tool: string): void {
     openStickers();
     return;
   }
+  if (tool === "config-editor") {
+    openConfigEditor();
+    return;
+  }
   activeTools.get(pane.id)?.();
   const onClose = () => {
     activeTools.delete(pane.id);
@@ -230,6 +284,10 @@ function launchToolInPane(pane: Pane, tool: string): void {
     activeTools.set(pane.id, openVeilTop(pane.container, onClose));
   } else if (tool === "veilmatrix") {
     activeTools.set(pane.id, openVeilMatrix(pane.container, () => loadSettings().motion, onClose));
+  } else if (tool === "veilcat") {
+    activeTools.set(pane.id, openVeilCat(pane.container, consumeCatPayload(), onClose));
+  } else if (tool === "veildiff") {
+    activeTools.set(pane.id, openVeilDiff(pane.container, consumeDiffPayload(), onClose));
   } else {
     pane.term.write(`\r\n\x1b[31m[veil] unknown launcher target: ${tool}\x1b[0m\r\n`);
   }
@@ -338,6 +396,9 @@ setPaneHooks({
   onThemeChange: (themeName) => {
     if (THEME_ORDER.includes(themeName)) applyThemeByName(themeName);
   },
+  onConfigSync: () => {
+    applyVeilConfig(loadVeilConfig());
+  },
   getLogoUrl: getCachedLogoUrl,
 });
 
@@ -426,7 +487,8 @@ setTabActions({
     isPaletteOpen() ||
     isSettingsOpen() ||
     isSearchOpen() ||
-    isStickersOpen(),
+    isStickersOpen() ||
+    isConfigEditorOpen(),
 });
 let paletteSavedTheme: string | null = null;
 
@@ -458,6 +520,40 @@ setHelpOnClose(() => focusActive());
 setSettingsOnClose(() => focusActive());
 setStickersOnClose(() => focusActive());
 setStickerGalleryCallback(() => openStickers());
+
+const applyConfText = (text: string) => {
+  const res = parseVeilConf(text);
+  if (res.errors.length > 0) return { ok: false, errors: res.errors };
+  saveVeilConfig(res.config);
+  applyVeilConfig(res.config);
+  return { ok: true, errors: [], normalized: serializeVeilConf(res.config) };
+};
+
+setConfigEditorCallbacks({
+  getText: () => serializeVeilConf(loadVeilConfig()),
+  applyText: applyConfText,
+  resetDefaults: () => {
+    const cfg = resetVeilConfig();
+    applyVeilConfig(cfg);
+    return serializeVeilConf(cfg);
+  },
+  exportFile: () => downloadVeilConf(loadVeilConfig()),
+  onClose: () => focusActive(),
+});
+
+setConfigActionsCallback({
+  openEditor: () => openConfigEditor(),
+  exportConf: () => downloadVeilConf(loadVeilConfig()),
+  importConf: (text) => {
+    const res = applyConfText(text);
+    return { ok: res.ok, errors: res.errors };
+  },
+});
+
+setOpacityCallback((pct) => {
+  const cfg = loadVeilConfig();
+  if (cfg.opacity !== pct) saveVeilConfig({ ...cfg, opacity: pct });
+});
 setPaletteOnClose(() => {
   paletteSavedTheme = null;
   focusActive();
@@ -516,6 +612,10 @@ setPaletteCommands(() => {
     { id: "tool.veilwave", title: "veilwave (Audio Visualizer)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilwave"); } },
     { id: "tool.veiltop", title: "veiltop (System Monitor)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veiltop"); } },
     { id: "tool.veilmatrix", title: "veilmatrix (Digital Rain)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilmatrix"); } },
+    { id: "tool.veilcat", title: "veilcat (Image Viewer)", hint: "icat", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilcat"); } },
+    { id: "tool.veildiff", title: "veildiff (Diff Viewer)", hint: "diff", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veildiff"); } },
+    { id: "config.edit", title: "Edit veil.conf", hint: "config", run: () => openConfigEditor() },
+    { id: "config.export", title: "Export veil.conf", hint: "download", run: () => downloadVeilConf(loadVeilConfig()) },
     { id: "search.scrollback", title: "Search scrollback", hint: "Ctrl+Shift+H", run: () => openSearch() },
     { id: "help.show", title: "Show help", hint: "F1", run: () => toggleHelp() },
     { id: "settings.open", title: "Open settings", hint: "Ctrl+,", run: () => toggleSettings() },
@@ -782,6 +882,8 @@ function changeFontSize(delta: number | "reset"): void {
   } catch {
     // Ignore storage quota or private-mode errors.
   }
+  const cfg = loadVeilConfig();
+  if (cfg.font_size !== size) saveVeilConfig({ ...cfg, font_size: size });
   tabs.forEach((tab) => {
     tab.panes.forEach((pane) => {
       pane.term.options.fontSize = size;
@@ -895,7 +997,11 @@ window.addEventListener(
     }
     if (isShellPickerOpen()) return; // While picker is open, keys go to the picker.
     const otherModalOpen =
-      isPaletteOpen() || isSearchOpen() || isStickersOpen() || isShellPickerOpen();
+      isPaletteOpen() ||
+      isSearchOpen() ||
+      isStickersOpen() ||
+      isConfigEditorOpen() ||
+      isShellPickerOpen();
     if (
       event.code === "F1" &&
       event.type === "keydown" &&
@@ -922,7 +1028,14 @@ window.addEventListener(
       toggleSettings();
       return;
     }
-    if (isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen() || isStickersOpen()) return;
+    if (
+      isHelpOpen() ||
+      isPaletteOpen() ||
+      isSettingsOpen() ||
+      isSearchOpen() ||
+      isStickersOpen() ||
+      isConfigEditorOpen()
+    ) return;
     if (!isAppShortcut(event)) return;
     event.preventDefault();
     if (event.ctrlKey && !event.altKey && !event.metaKey && event.type === "keydown") {
@@ -1144,6 +1257,10 @@ document.fonts.ready.then(async () => {
           p.term.options.cursorBlink = blink;
         });
       });
+      const cfg = loadVeilConfig();
+      if (cfg.cursor_style !== style || cfg.cursor_blink !== blink) {
+        saveVeilConfig({ ...cfg, cursor_style: style, cursor_blink: blink });
+      }
     });
     let lastLoadedImg: HTMLImageElement | null = null;
     let lastPreviewUrl: string | null = null;
@@ -1279,6 +1396,9 @@ document.fonts.ready.then(async () => {
         }
         notifyBackdropThemeChange();
         syncVeilfetchConfig(loadSettings().veilfetch);
+        const cfg = loadVeilConfig();
+        const nextAcc = hex ? hex.toLowerCase() : "none";
+        if (cfg.accent !== nextAcc) saveVeilConfig({ ...cfg, accent: nextAcc });
       },
       getSwatches: (name) => {
         const t = getTheme(name);
