@@ -50,6 +50,8 @@ pub fn run() {
             {
                 window::set_corners_round(hwnd.0 as isize);
             }
+            #[cfg(not(target_os = "windows"))]
+            let _ = app;
             Ok(())
         })
         .build(tauri::generate_context!())
