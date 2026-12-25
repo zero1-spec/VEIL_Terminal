@@ -1,18 +1,10 @@
 <div align="center">
 
-# Veil
+# VEIL_Terminal
 
-A fast, frameless, keyboard-driven tiling terminal for Windows 10 & 11 — with a full interactive Web Preview mode.
+**A fast, frameless, keyboard-driven tiling terminal emulator built with Tauri 2, TypeScript, Vite, and xterm.js — designed for Windows, Linux (including CachyOS/Hyprland readiness), and Web Preview.**
 
-![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square)
-![Tauri 2](https://img.shields.io/badge/Tauri-2-FFC131?style=flat-square)
-![Rust](https://img.shields.io/badge/Rust-edition%202024-DEA584?style=flat-square)
-![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square)
-![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-[![Release](https://img.shields.io/github/v/release/zero1-spec/VEIL_Terminal?style=flat-square)](https://github.com/zero1-spec/VEIL_Terminal/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/zero1-spec/VEIL_Terminal/total?style=flat-square)](https://github.com/zero1-spec/VEIL_Terminal/releases)
-
-[Quick Start](#quick-start) · [Web Preview](#web-preview-mode) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [Build & Deploy](#build--deployment)
+[Overview](#overview) · [Features](#key-features) · [Tools & Commands](#built-in-tools--commands) · [Shortcuts](#keyboard-shortcuts) · [Configuration](#configuration-veilconf) · [Project Structure](#project-structure) · [Getting Started](#getting-started) · [Deployment](#deployment) · [Compatibility](#tauri-vs-web-preview-compatibility)
 
 </div>
 
@@ -21,183 +13,256 @@ A fast, frameless, keyboard-driven tiling terminal for Windows 10 & 11 — with 
   <img src="docs/tilt-veil.png" alt="Veil tiling split panes" width="48%">
 </p>
 
-## Why Veil
+## Overview
 
-Veil brings the clean, keyboard-first feel of a Linux tiling window manager and tmux status line to Windows 10 and 11—without needing WSL just to get a sharp workspace. Every window action runs from the keyboard, split panes stay crisp with 1 px borders, and built-in tools like `veilfetch`, `veiltop`, `veilwave`, and `veilclock` work straight from your shell.
+`VEIL_Terminal` pairs a minimal, zero-chrome tiling workspace with a bottom tmux-style status bar (`OSC 7` working directory, `OSC 133` exit code and command duration, scrollable tab pills, and clock) and built-in visual developer tools.
 
-In standard browsers (outside Tauri), Veil automatically routes IPC through `src/core/tauri-bridge.ts` into a sandboxed interactive shell (`src/core/web-shell.ts`) and simulated monitors (`src/core/web-sim.ts`) so the full UI runs in a web preview with zero native dependencies.
+- **Desktop (Tauri 2):** Native Rust backend (`src-tauri/`) with ConPTY shell spawning on Windows, `sysinfo` telemetry, `cpal` + `rustfft` audio capture, and a companion `veilfetch` binary.
+- **Linux / CachyOS / Hyprland readiness:** Frontend supports `veil.conf` config-based control with a storage bridge hook for `~/.config/veil/veil.conf`, Nerd Font fallback chains, ligatures, and CSS custom properties (`--veil-padding`, `--veil-opacity`, `--veil-ligatures`).
+- **Web Preview (Browser):** When `__TAURI_INTERNALS__` is absent, `src/core/tauri-bridge.ts` routes IPC into an interactive browser shell (`src/core/web-shell.ts`) with Tab autocomplete, a persistent virtual filesystem, and simulated monitors (`src/core/web-sim.ts`).
 
-## Features
+## Key Features
 
-| Area | What you get |
-|---|---|
-| 🪟 **Frameless window** | No title-bar buttons, DWM-matched `8px` rounded corners (`0px` when maximized or fullscreen), `Alt` + drag move & resize (desktop) |
-| 🧩 **Tiling splits & tabs** | Horizontal/vertical splits (`6px` gap, `1px` active/dim borders, `68%` inactive dimming), layout presets via Command Palette, and clickable tab pills |
-| 📊 **tmux status bar** | Bottom powerline bar showing active shell, scrollable tabs, current folder (`OSC 7`), last exit code & duration (`OSC 133`), and clock (responsive below `560px`) |
-| 🎨 **6 themes & live overrides** | Catppuccin Mocha, Everforest, Nord, Tokyo Night, Gruvbox, and Rose Pine, custom accent color override, window opacity slider, swatch preview in Settings, and live highlight-to-preview in the Command Palette |
-| 🛠️ **Built-in CLI & TUI tools** | `veilfetch` (+ original **Sticker Gallery**), `veiltop`, `veilwave`, `veilclock`, `veilmatrix`, plus optional `neofetch`/`fastfetch`/`htop`/`cava`/`peaclock`/`matrix` aliases |
-| ⚡ **Search, palette & help** | Command palette (`Ctrl+Shift+P`), debounced scrollback search (`Ctrl+Shift+H`), shell picker (`Ctrl+Shift+S`), and shortcut overlay (`F1`) — all mobile-friendly with dialog ARIA attributes |
-| 🌌 **Ink backdrop** | 30 fps canvas aurora + film grain over an opaque theme base, paused when unfocused or hidden |
+- **Tiling splits & tabs:** Recursive binary split layout (`row` / `column`), drag dividers, layout presets (`Single pane`, `Side-by-side split`, `Stacked split`, `Reset layout`), inactive pane dimming (`68%`), and clickable tab pills.
+- **6 themes with live preview & custom accents:** `catppuccin` (default), `everforest`, `nord`, `tokyo-night`, `gruvbox`, and `rose-pine`. Hover or arrow through themes in the Command Palette (`Ctrl+Shift+P`) to preview live; pressing `Esc` reverts automatically. Customize `--accent` and window opacity in Settings or `veil.conf`.
+- **Nerd Fonts & ligatures:** Font stack prioritizes `JetBrainsMono Nerd Font` and `MesloLGS Nerd Font`, falls back to bundled `JetBrains Mono` (`woff2`, SIL OFL 1.1), and toggles ligatures via `font_ligatures` (`--veil-ligatures`).
+- **Kitty-inspired developer tools:**
+  - `veilcat` (`icat`) — crisp image/sticker viewer with fit/actual toggle, zoom, transparent/dark/light checkerboard backgrounds, file upload, and drag-and-drop (`PNG`/`JPG`/`WebP`/`SVG`).
+  - `veildiff` (`diff`) — side-by-side and unified diff viewer with line numbers, `+`/`-`/`~` change summary, `n`/`N` jump navigation, and editable dual-pane compare mode.
+- **Built-in visual & system tools:** `veilmatrix` (digital rain canvas overlay), `veilfetch` + original copyright-safe **Sticker Gallery** (`stickers`), `veilclock` (clock/timer/stopwatch), `veilwave` (audio spectrum visualizer), and `veiltop` (system & process monitor).
+- **`veil.conf` configuration:** Kitty-style key-value config editable live from the shell (`config`), the in-app editor modal (`config edit` / `Ctrl+Shift+P`), or Settings (**Edit** / **Import** / **Export**).
+- **Browser-mode persistence:** Command history, virtual filesystem edits, working directory, theme, custom accent, opacity, font size, cursor settings, stickers, and `veil.conf` persist in `localStorage` with validation and quota-error handling.
+- **Accessibility & responsive design:** Modal dialogs expose `role="dialog"`, `aria-modal="true"`, and `aria-label`; focus returns cleanly to the active pane on close; status bar, overlays, and `veildiff` adapt cleanly to narrow viewports (`<= 640px` stacks diff panes, `<= 560px` compacts the status bar).
 
-## Quick start
+## Built-in Tools & Commands
 
-### Web Preview (Node.js)
+### Tools
 
-```bash
-npm install
-npm run dev          # http://localhost:3000 (0.0.0.0)
-```
+| Command | Aliases | What it does | In-tool shortcuts |
+|---|---|---|---|
+| `veilfetch [--sticker]` | `fastfetch`, `neofetch` | Themed system summary with Veil logo or active sticker (`--sticker` opens the gallery) | Shell command |
+| `stickers` | `veilfetch --sticker` | Opens the original Veil Sticker Gallery modal (search, tag filters, custom image upload) | `Esc` close |
+| `veilcat [sticker-id\|path]` | `icat` | Crisp image/sticker viewer; supports VFS SVG/data URLs, file picker, and drag-and-drop | `f` fit/actual · `+`/`-`/`0` zoom · `b` background · `q`/`Esc` quit |
+| `veildiff [fileA fileB]` | `diff` | Side-by-side & unified diff viewer; omit args for editable compare mode | `u` unified/split · `n`/`N` next/prev change · `e` edit · `q`/`Esc` quit |
+| `veilmatrix` | `matrix` | Interactive digital rain `<canvas>` overlay | `c` color · `m` charset · `↑`/`↓` speed · `←`/`→` density & trail · `b` glow · `Space` pause · `q`/`Esc` quit |
+| `veilclock` | `peaclock` | Pixel-digit clock, countdown timer, and stopwatch | `m` mode · `Space` start/pause · `r` reset · `s` seconds · `h` 12/24h · `↑`/`↓` timer min · `q`/`Esc` quit |
+| `veilwave` | `cava` | Audio spectrum visualizer (32–96 bands; live WASAPI on desktop, simulated in Web Preview) | `↑`/`↓` sensitivity · `←`/`→` bars · `c` color style · `q`/`Esc` quit |
+| `veiltop` | `htop` | Interactive CPU, memory, swap, and process monitor | `↑`/`↓` select · `/` filter · `c`/`m`/`p`/`n` sort · `F9`/`k` kill (confirm) · `q`/`Esc` quit |
+| `config <subcmd>` | — | Manage `veil.conf`: `show`, `get <key>`, `set <key> <value>`, `reset`, `export`, `edit` | In editor: `Ctrl+Enter` apply live · `Esc` close |
 
-### Desktop (Tauri 2 on Windows)
+### Core Web Shell Commands
 
-Download an installer from [GitHub Releases](https://github.com/zero1-spec/VEIL_Terminal/releases/latest):
-- **NSIS `.exe`** (`Veil_0.2.0_x64-setup.exe`) — per-user install, no admin rights required
-- **`.msi`** — standard Windows Installer
-
-Because the installers are currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*: click **More info**, then **Run anyway**.
-
-## Web Preview mode
-
-When running in a browser (`src/core/tauri-bridge.ts` detects that `__TAURI_INTERNALS__` is absent), Veil launches an interactive sandbox shell with:
-
-- **Tab autocomplete** for commands, theme names, `man`/`help` topics, `open` targets, `veilfetch --sticker`, and virtual filesystem paths (prints candidates when ambiguous).
-- **Persistent state** stored in `localStorage` (`veil:webVfs`, `veil:webHistory`, `veil:webCwd`, `veil:theme`, `veil:customAccent`, `veil:opacity`, `veil:fontSize`, `veil:settings`, `veil:stickerId`, `veil:stickerCustomDataUrl`). Quota failures are surfaced cleanly without silently corrupting state.
-- **Built-in simulated tools:** `veilwave` renders a live 96-band animated spectrum, `veilmatrix` renders interactive digital rain, `veiltop` displays oscillating CPU/memory/process telemetry with kill support, and `veilclock` renders pixel digits with cached DOM updates.
-
-### Web shell commands
-
-| Category | Commands |
-|---|---|
-| **Navigation & files** | `ls [path]` / `dir`, `cd [path]`, `pwd`, `cat <file>` / `type`, `mkdir <dir>`, `touch <file>`, `write <file> <text>`, `rm <path>`, `echo <text> [> file \| >> file]`, `reset-fs` |
-| **System & docs** | `theme [name\|next]`, `whoami`, `hostname`, `uname [-a]`, `ver`, `date`, `history [-c]`, `man <cmd>`, `help [cmd]` |
-| **Tools** | `veilfetch [--sticker]`, `stickers`, `fastfetch` / `neofetch`, `veilclock` / `peaclock`, `veilwave` / `cava`, `veiltop` / `htop`, `veilmatrix` / `matrix`, `open <veilclock\|veilwave\|veiltop\|veilmatrix\|stickers\|veilfetch>` |
-| **Session & editing** | `clear` / `cls`, `exit`, `Tab` complete, `↑`/`↓` history, `←`/`→`/`Home`/`End` cursor, `Ctrl+C` cancel line, `Ctrl+L` clear, `Ctrl+U` clear before cursor |
-
-## Tauri vs Web compatibility
-
-| Capability | Desktop (Tauri 2) | Web Preview (Browser) |
+| Command | Aliases / Flags | Description |
 |---|---|---|
-| Shells & PTY | Real ConPTY (`powershell`, `pwsh`, `cmd`, Git Bash, WSL) | Interactive in-memory shell (`powershell`, `pwsh`, `cmd`, Git Bash profiles) |
-| `veiltop` | Real OS processes via `sysinfo` + `sysmon_kill` | Simulated 8-core CPU/memory/process list |
-| `veilwave` | Live WASAPI loopback FFT (`cpal` + `rustfft`) | Simulated 96-band animated spectrum |
-| `veilfetch` / `fastfetch` | Native Rust binary + managed `%LOCALAPPDATA%\Veil\` configs | Themed ANSI renderer + `localStorage` config stubs |
-| Window controls | Native frameless drag/resize, minimize, maximize, close | Safe no-ops (`F11` uses browser Fullscreen API) |
-| UI, themes, splits, tabs, search, palette, settings, `veilclock`, `veilmatrix`, Sticker Gallery | Full support | Full support |
+| `ls [path]` | `dir` | List directory contents (supports `Tab` path completion) |
+| `cd [path]` | `~`, `..` | Change working directory (persisted across reloads) |
+| `pwd` | — | Print current working directory |
+| `cat <file>` | `type` | Print file contents from the virtual filesystem |
+| `mkdir <dir>` | — | Create a directory in the virtual filesystem |
+| `touch <file>` | — | Create an empty file (or touch an existing file) |
+| `write <file> <text>` | — | Write text content to a file |
+| `rm <path>` | — | Remove a file or directory |
+| `echo <text>` | `> file`, `>> file` | Print text, or write/append to a file in the virtual filesystem |
+| `reset-fs` | — | Restore the default virtual filesystem and clear saved edits |
+| `theme [name\|next]` | — | Show or switch active theme (`catppuccin`, `everforest`, `nord`, `tokyo-night`, `gruvbox`, `rose-pine`) |
+| `open <target>` | — | Launch `veilclock`, `veilwave`, `veiltop`, `veilmatrix`, `veilcat`, `veildiff`, `stickers`, or `veilfetch` |
+| `history [-c]` | — | Show persisted command history (`-c` clears history) |
+| `man <cmd>` | — | Show manual entry for a built-in command |
+| `help [cmd]` | — | List commands or show help for a specific command |
+| `whoami` | — | Print active shell user (`veil-web\user`) |
+| `uname [-a]` | — | Print runtime info (`-a` prints full string) |
+| `date` | — | Print local date and time |
+| `hostname`, `ver` | — | Print host identifier / Veil version |
+| `clear` | `cls`, `Ctrl+L` | Clear terminal screen and scrollback |
+| `exit` | — | Close the current shell session / pane |
 
-## Built-in tools
+Line editing in the web shell supports `Tab` autocomplete (commands, themes, `config` subcommands/keys, `open` targets, `veilcat` sticker IDs, `man`/`help` topics, `veilfetch --sticker`, and VFS paths), `↑`/`↓` history, `←`/`→`/`Home`/`End`, `Ctrl+C` cancel line, and `Ctrl+U` clear before cursor.
 
-| Tool | Description | Keys |
-|---|---|---|
-| `veilfetch` | System summary with themed logo or custom sticker | `veilfetch`, `veilfetch --sticker`, `stickers`, `fastfetch` |
-| `veilmatrix` | Interactive digital rain canvas overlay | `q`/`Esc` quit, `c` color, `m` charset, `↑`/`↓` speed, `←`/`→` density & trail, `b` glow, `Space` pause |
-| `veiltop` | System & process monitor (CPU, MEM, SWP, uptime) | `q`/`Esc` quit, `↑`/`↓` select, `/` filter, `c`/`m`/`p`/`n` sort, `F9`/`k` kill (confirm) |
-| `veilwave` | Audio spectrum visualizer (32–96 bands) | `q`/`Esc` quit, `↑`/`↓` sensitivity, `←`/`→` bar count, `c` colour style |
-| `veilclock` | Pixel-digit clock, timer, and stopwatch | `q`/`Esc` quit, `m` mode, `Space` start/pause, `r` reset, `s` seconds, `h` 12/24h, `↑`/`↓` timer min |
+## Keyboard Shortcuts
 
-## Keyboard shortcuts
+### Tabs & Split Layout
 
-### Window & Layout
-| Key | Action |
-|---|---|
-| `Ctrl+Shift+Q` | Close window *(desktop)* |
-| `Ctrl+Shift+M` | Minimize window *(desktop)* |
-| `Ctrl+Shift+F` | Toggle maximize *(desktop)* |
-| `F11` | Toggle fullscreen |
-| `Alt + left-drag` / `right-drag` | Move / resize window *(desktop)* |
-| `Ctrl+Shift+D` / `Ctrl+Shift+E` | Split pane right / down |
-| `Ctrl+Alt+Arrows` | Move focus across splits |
-| Drag divider | Resize split panes |
-
-### Tabs & Overlays
-| Key | Action |
+| Shortcut | Action |
 |---|---|
 | `Ctrl+Shift+T` | New tab |
 | `Ctrl+Shift+W` | Close active pane (or tab if last pane) |
 | `Ctrl+PageDown` / `Ctrl+PageUp` | Next / previous tab |
 | `Alt+1` – `Alt+9` | Jump to tab `N` |
-| `Ctrl+Shift+S` | Shell picker (`Enter` new tab, `Shift+Enter` replace active pane, `1–9` quick pick, `Esc` close) |
-| `Ctrl+Shift+P` | Command palette (includes **Layout presets**, **Reset layout**, and live **Theme** previews) |
-| `Ctrl+Shift+Y` | Cycle theme |
-| `Ctrl+Shift+H` | Scrollback search (`Enter` / `Shift+Enter` match, `Esc` close) |
-| `Ctrl+,` | Settings panel (themes, swatches, custom accent, opacity, tools) |
-| `F1` | Shortcut help overlay (`Esc` closes) |
+| `Ctrl+Shift+D` | Split pane right (`row`) |
+| `Ctrl+Shift+E` | Split pane down (`column`) |
+| `Ctrl+Alt+Arrows` | Move focus across split panes |
+| Drag divider | Resize split panes |
 
-### Terminal
-| Key | Action |
+### Overlays, Tools & Window
+
+| Shortcut | Action |
 |---|---|
+| `Ctrl+Shift+P` | Command Palette (includes **Layout: Single pane**, **Side-by-side split**, **Stacked split**, **Reset layout**, live **Theme** previews, tools, and `veil.conf` actions) |
+| `Ctrl+,` | Settings (Theme, swatches, custom accent, opacity, `veil.conf` Edit/Import/Export, cursor, tools) |
+| `F1` | Shortcut help overlay (`Esc` closes) |
+| `Ctrl+Shift+S` | Shell picker (`Enter` new tab, `Shift+Enter` replace active pane, `1–9` quick pick) |
+| `Ctrl+Shift+H` | Scrollback search (`Enter` / `Shift+Enter` next/prev match, `Esc` close) |
+| `Ctrl+Shift+Y` | Cycle theme |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Increase / decrease / reset font size |
 | `Ctrl+C` / `Ctrl+Shift+C` | Copy selection (or send `SIGINT` when nothing is selected) |
 | `Ctrl+V` / `Ctrl+Shift+V` | Paste from clipboard |
+| `F11` | Toggle fullscreen |
+| `Ctrl+Shift+F` / `Ctrl+Shift+M` / `Ctrl+Shift+Q` | Maximize / minimize / close window *(desktop)* |
+| `Alt + left-drag` / `Alt + right-drag` | Move / resize frameless window *(desktop)* |
 
-## Themes
+## Configuration (`veil.conf`)
 
-`catppuccin` (default) · `everforest` · `nord` · `tokyo-night` · `gruvbox` · `rose-pine`
+Veil uses a Kitty-style key-value config format (both `key value` and `key = value` are accepted). The key for ligatures is **`font_ligatures`**.
 
-Hover or arrow through `Theme: <name>` entries in the Command Palette (`Ctrl+Shift+P`) to live-preview themes; pressing `Escape`, clicking outside, or running any non-theme command reverts automatically.
+```ini
+# Veil terminal configuration (Kitty-style key-value format)
+# Desktop Linux path (future): ~/.config/veil/veil.conf
 
-## Build & deployment
+font_size 14
+font_family "JetBrainsMono Nerd Font", "MesloLGS Nerd Font", "JetBrains Mono", "Cascadia Mono", Consolas, monospace
+font_ligatures true
 
-### Scripts
+# Window appearance (Wayland / Hyprland & browser ready)
+opacity 100
+padding 8
+theme catppuccin
+accent none
 
-```bash
-npm run dev          # Start Vite dev server on 0.0.0.0:3000
-npm run typecheck    # TypeScript check (tsc --noEmit)
-npm run lint         # Alias for tsc --noEmit
-npm run build        # Type-check and build production web bundle into dist/
-npm run preview      # Preview production dist/ locally
-npm run tauri dev    # Run desktop Tauri app in dev mode (requires Rust MSVC toolchain)
-npm run tauri build  # Build Windows NSIS/MSI installers
+# Cursor
+cursor_style block
+cursor_blink true
 ```
 
-### Static web deployment
+| Key | Accepted values | Default |
+|---|---|---|
+| `font_size` | `8`–`32` | `14` |
+| `font_family` | Non-empty CSS font-family stack | `"JetBrainsMono Nerd Font", "MesloLGS Nerd Font", "JetBrains Mono", "Cascadia Mono", Consolas, monospace` |
+| `font_ligatures` | `true`/`false` (`yes`/`no`, `on`/`off`, `1`/`0`) | `true` |
+| `opacity` | `60`–`100` | `100` |
+| `padding` | `0`–`32` (px) | `8` |
+| `theme` | `catppuccin`, `everforest`, `nord`, `tokyo-night`, `gruvbox`, `rose-pine` | `catppuccin` |
+| `accent` | `#rrggbb` or `none` | `none` |
+| `cursor_style` | `block`, `bar`, `underline` | `block` |
+| `cursor_blink` | `true`/`false` (`yes`/`no`, `on`/`off`, `1`/`0`) | `true` |
 
-1. Run `npm run build` to generate the static bundle in `dist/`.
-2. Deploy `dist/` to any static host (Cloudflare Pages, Vercel, Netlify, GitHub Pages, or Nginx).
-3. Configure long-lived immutable caching on `/assets/*` (`Cache-Control: public, max-age=31536000, immutable`) and short/no-cache on `index.html`.
-4. Ensure CSP allows `'self'` scripts/styles, `blob:` image URLs (for custom logo previews), and local fonts.
+Manage it in three ways:
+- **Shell:** `config show`, `config get <key>`, `config set <key> <value>`, `config reset`, `config export`, `config edit`.
+- **In-app editor:** Run `config edit`, open **Edit veil.conf** in the Command Palette (`Ctrl+Shift+P`), or click **Edit** under **veil.conf** in Settings (`Ctrl+,`). Press `Ctrl+Enter` to validate and apply live.
+- **Import / Export:** Use **Import** and **Export** in Settings (`Ctrl+,`) or inside the `veil.conf` editor modal (downloads `veil.conf`).
 
-### Desktop build prerequisites
-- Node.js (npm)
-- Rust (stable, MSVC toolchain)
-- Microsoft Edge WebView2 runtime (pre-installed on Windows 11)
+Changes apply immediately to CSS variables (`--veil-padding`, `--veil-opacity`, `--veil-ligatures`), themes, accent overrides, font settings, and cursors across all open panes. `src/core/config.ts` exports `setVeilConfigStorageBridge()` so native Tauri builds can map persistence directly to `~/.config/veil/veil.conf`.
 
-## Project structure
+## Project Structure
 
 ```text
 src/
-├─ main.ts                 # App entry, tab/pane lifecycle, shortcuts, layout presets
-├─ styles.css              # Layout, transparent xterm rules, status bar, tool & modal styles
+├─ main.ts                 # Entry point, tab/pane lifecycle, shortcuts, layout presets, config sync
+├─ styles.css              # Layout, transparent xterm rules, --veil-* vars, tool & modal styles
 ├─ vite-env.d.ts           # Vite client type definitions
 ├─ core/
-│  ├─ tauri-bridge.ts      # Tauri IPC / Web Preview router
-│  ├─ web-shell.ts         # Browser shell, VFS, Tab completion, persistence
-│  ├─ web-sim.ts           # Simulated veilwave audio & veiltop system monitor
+│  ├─ backdrop.ts          # 30 fps canvas aurora + film grain backdrop
+│  ├─ config.ts            # Kitty-style veil.conf parser, validator, serializer, storage bridge
 │  ├─ layout.ts            # Recursive binary split layout tree & drag dividers
-│  ├─ pane.ts              # xterm.js pane lifecycle, clipboard, OSC 133/7/777
-│  ├─ themes.ts            # 6 themes, custom accent override, shared hexToRgb
 │  ├─ logo.ts              # Canvas PNG crop/encode & ASCII art fallback
-│  ├─ backdrop.ts          # 30 fps canvas aurora + film grain
+│  ├─ pane.ts              # xterm.js pane lifecycle, clipboard, OSC 133/7/777 handlers
 │  ├─ statusbar.ts         # Responsive tmux/powerline bottom status bar
-│  └─ tabs.ts              # Tab shortcut handler (zero imports)
+│  ├─ tabs.ts              # Tab shortcut dispatcher (zero imports)
+│  ├─ tauri-bridge.ts      # Tauri IPC / Web Preview router
+│  ├─ themes.ts            # 6 themes, custom accent override, shared hexToRgb helper
+│  ├─ web-shell.ts         # Browser shell, persistent VFS, Tab completion, command handlers
+│  └─ web-sim.ts           # Simulated veilwave audio & veiltop system monitor
 ├─ ui/
-│  ├─ palette.ts           # Command palette with live preview & cancel revert
-│  ├─ settings.ts          # Look (swatches/accent/opacity), Terminal, Tools, System info
+│  ├─ config-editor.ts     # Accessible in-app veil.conf editor modal
 │  ├─ help.ts              # Responsive shortcut help dialog
-│  ├─ shell-picker.ts      # Standalone shell picker dialog
+│  ├─ palette.ts           # Command palette with live preview & cancel revert
 │  ├─ search.ts            # Debounced scrollback search overlay
-│  └─ stickers.ts          # Original copyright-safe veilfetch Sticker Gallery
+│  ├─ settings.ts          # Look, opacity, veil.conf actions, cursor, tools & fetch settings
+│  ├─ shell-picker.ts      # Standalone shell picker dialog
+│  └─ stickers.ts          # Original veilfetch Sticker Gallery modal
 ├─ tools/
+│  ├─ veilcat.ts           # Crisp image/sticker viewer (icat)
 │  ├─ veilclock.ts         # Pixel-digit clock, timer & stopwatch
-│  ├─ veilwave.ts          # Audio spectrum visualizer
+│  ├─ veildiff.ts          # Side-by-side & unified diff viewer (diff)
+│  ├─ veilmatrix.ts        # Interactive digital rain canvas overlay
 │  ├─ veiltop.ts           # Interactive system & process monitor
-│  └─ veilmatrix.ts        # Interactive digital rain canvas overlay
-├─ themes/                 # catppuccin, everforest, nord, tokyo-night, gruvbox, rose-pine
+│  └─ veilwave.ts          # Audio spectrum visualizer
+├─ themes/                 # catppuccin, everforest, nord, tokyo-night, gruvbox, rose-pine JSON
 └─ assets/fonts/           # Bundled JetBrains Mono woff2 + OFL.txt
-src-tauri/                 # Rust backend (Tauri 2, edition 2024)
+src-tauri/
+├─ Cargo.toml              # Rust deps (tauri 2, portable-pty, sysinfo, cpal, rustfft)
+├─ tauri.conf.json         # Window config, bundle settings, veilfetch sidecar
+├─ build.rs                # Tauri build script
+├─ capabilities/           # Tauri permission capabilities
+├─ icons/                  # Desktop icons
+├─ resources/              # Shell integration shims
+└─ src/
+   ├─ main.rs              # Tauri binary entry
+   ├─ lib.rs               # Command registration & app setup
+   ├─ pty.rs               # PTY spawning & I/O streaming
+   ├─ shells.rs            # Windows shell discovery (PowerShell, CMD, Git Bash, WSL)
+   ├─ sysmon.rs            # sysinfo snapshot & process kill commands
+   ├─ audio.rs             # cpal + rustfft audio loopback capture
+   ├─ fastfetch.rs         # fastfetch detection, winget install & config sync
+   ├─ window.rs            # Frameless drag/resize/maximize/fullscreen helpers
+   └─ bin/veilfetch.rs     # Standalone veilfetch binary
 ```
 
-## Credits & License
+## Getting Started
 
-- `veilfetch`, `veilclock`, `veilwave`, and `veiltop` are written from scratch; inspired by `fastfetch`, `neofetch`, `peaclock`, `cava`, and `htop`.
-- Built with [Tauri 2](https://v2.tauri.app/), [portable-pty](https://crates.io/crates/portable-pty), [xterm.js](https://xtermjs.org/), [sysinfo](https://crates.io/crates/sysinfo), [cpal](https://crates.io/crates/cpal), [rustfft](https://crates.io/crates/rustfft), and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL OFL 1.1).
-- [MIT](LICENSE) © 2026 Veil contributors
+### Web Preview
+
+```bash
+npm install
+npm run dev        # Vite dev server at http://localhost:3000 (0.0.0.0)
+npm run typecheck  # TypeScript check (tsc --noEmit)
+npm run lint       # Alias for tsc --noEmit
+npm run build      # Type-check and build production bundle into dist/
+npm run preview    # Serve dist/ locally
+```
+
+### Desktop / Cross-Platform (Tauri 2)
+
+#### Windows (currently supported native target)
+Prerequisites: Node.js, Rust stable (MSVC toolchain), and Microsoft Edge WebView2 runtime (pre-installed on Windows 11).
+
+```bash
+npm run tauri dev     # Runs Tauri desktop app in dev mode
+npm run tauri build   # Builds NSIS (.exe) and MSI installers (includes veilfetch sidecar)
+```
+
+> **Note:** `src-tauri/tauri.conf.json` currently sets `build.devUrl` to `http://localhost:1420`, while `npm run dev` binds to port `3000`. Align the port when running `npm run tauri dev`.
+
+#### Linux (CachyOS / Hyprland / Arch / Ubuntu)
+- **Web Preview works out of the box** on any Linux browser with `npm run dev` or a built `dist/` bundle, including Nerd Font detection (`JetBrainsMono Nerd Font`, `MesloLGS Nerd Font`), ligatures (`font_ligatures`), and `veil.conf`.
+- **Native Tauri 2 desktop status:** The frontend (`src/core/config.ts`, CSS variables, Nerd Font stack) is prepared for Linux/Hyprland, but the Rust backend in `src-tauri/` currently uses Windows-specific APIs (`std::os::windows::process::CommandExt` in `src-tauri/src/shells.rs`, PowerShell `beforeBuildCommand`, and `["nsis", "msi"]` bundle targets in `tauri.conf.json`). Porting the backend for Linux requires gating platform code behind `cfg(target_os = "linux")`, adding POSIX shell discovery (`$SHELL`, `bash`, `zsh`, `fish`), swapping audio capture to PipeWire/PulseAudio, wiring `setVeilConfigStorageBridge()` to `~/.config/veil/veil.conf`, and enabling Linux bundle targets (`appimage`/`deb`/`rpm`) with WebKitGTK system packages.
+
+## Deployment
+
+Deploy the static Web Preview to any static host (Cloudflare Pages, Vercel, Netlify, GitHub Pages, or Nginx):
+
+1. Build with `npm run build` (outputs static assets to `dist/`).
+2. Serve `dist/` as a single-page static site.
+3. Recommended caching headers:
+   - `/assets/*`: `Cache-Control: public, max-age=31536000, immutable`
+   - `index.html`: `Cache-Control: no-cache`
+4. If applying a Content Security Policy, allow `'self'` scripts/styles/fonts, `data:` and `blob:` images (used by `veilcat` and custom sticker/logo previews), and local font loading.
+
+## Tauri vs Web Preview Compatibility
+
+| Feature | Desktop (Tauri 2 — Windows) | Web Preview (Browser) |
+|---|---|---|
+| Shells & PTY | Real ConPTY (`powershell`, `pwsh`, `cmd`, Git Bash, WSL) | Interactive in-memory shell (`powershell`, `pwsh`, `cmd`, Git Bash profiles) |
+| Filesystem & history | Native OS filesystem & shell history | `localStorage`-persisted virtual filesystem, `cwd`, and history (`reset-fs` to restore) |
+| `veiltop` (`htop`) | Native OS processes via `sysinfo` + real kill | Simulated 8-core CPU/memory/process telemetry |
+| `veilwave` (`cava`) | Live WASAPI loopback FFT (`cpal` + `rustfft`) | Simulated 96-band animated spectrum |
+| `veilfetch` / `fastfetch` | Native Rust binary & managed config files | Themed ANSI renderer + Sticker Gallery |
+| `veilcat` (`icat`) | Built-in image/sticker viewer & drag-and-drop | Full support (built-in stickers, VFS SVGs, data URLs, local file upload/drop) |
+| `veildiff` (`diff`) | Side-by-side & unified diff viewer | Full support (VFS files or editable dual-pane text compare) |
+| `veilclock`, `veilmatrix`, Sticker Gallery | Full support | Full support |
+| `veil.conf` | Live editor/import/export (`setVeilConfigStorageBridge` hook ready for native file I/O) | Full support persisted in `localStorage` |
+| Window controls | Native frameless drag/resize, minimize, maximize, close | Safe no-ops (`F11` uses browser Fullscreen API) |
+| Themes, splits, tabs, palette, search, settings, help | Full support | Full support |
+
+## License
+
+[MIT](LICENSE) © 2026 Veil contributors. Bundled [JetBrains Mono](https://www.jetbrains.com/lp/mono/) is licensed under SIL OFL 1.1 (`src/assets/fonts/OFL.txt`).
