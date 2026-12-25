@@ -1,7 +1,7 @@
 // Pane lifecycle: one xterm terminal + one PTY, with full disposal.
 import { Terminal, IMarker, IDecoration } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./tauri-bridge";
 import { buildXtermTheme, getCurrentTheme, getTheme } from "./themes";
 import { handleTabShortcut } from "./tabs";
 
@@ -25,6 +25,7 @@ export interface PaneHooks {
   onCommandEnd?: (pane: Pane, exitCode: number) => void;
   onCwdChange?: (pane: Pane, cwd: string) => void;
   onLaunchTool?: (pane: Pane, tool: string) => void;
+  onThemeChange?: (themeName: string) => void;
   getLogoUrl?: () => Promise<string | null>;
 }
 
@@ -75,7 +76,7 @@ export function createPane(parent: HTMLElement): Pane {
     scrollback: 10000,
     smoothScrollDuration: 80,
     scrollSensitivity: 1.2,
-    theme: buildXtermTheme(getTheme(getCurrentTheme())!),
+    theme: buildXtermTheme(getTheme(getCurrentTheme()) ?? getTheme("catppuccin")!),
   });
 
   const glowEl = document.createElement("div");
@@ -198,6 +199,11 @@ export function createPane(parent: HTMLElement): Pane {
           marker.dispose();
         }
       }
+      return true;
+    }
+    if (data.startsWith("veil;theme;")) {
+      const name = data.slice("veil;theme;".length).trim();
+      if (name) paneHooks.onThemeChange?.(name);
       return true;
     }
     if (data.startsWith("veil;")) {

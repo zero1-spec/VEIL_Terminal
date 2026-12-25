@@ -57,7 +57,12 @@ export function openVeilClock(
   overlay.appendChild(footer);
   container.appendChild(overlay);
 
+  let lastGlyphText = "";
+  let closed = false;
+
   const renderGlyphs = (text: string) => {
+    if (text === lastGlyphText) return;
+    lastGlyphText = text;
     digitsEl.replaceChildren();
     for (const ch of text) {
       const pattern = DIGITS[ch];
@@ -132,6 +137,8 @@ export function openVeilClock(
   const interval = window.setInterval(render, 100);
 
   const cleanup = () => {
+    if (closed) return;
+    closed = true;
     window.clearInterval(interval);
     overlay.removeEventListener("keydown", onKey);
     overlay.remove();

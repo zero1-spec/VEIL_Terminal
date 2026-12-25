@@ -1,5 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { invoke, listen, UnlistenFn } from "../tauri-bridge";
 
 type ColorStyle = "gradient" | "accent" | "rainbow";
 
@@ -75,10 +74,21 @@ export function openVeilWave(
   const readCss = (name: string, fallback: string) =>
     getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
+  let cachedAccent = readCss("--accent", "#b4befe");
+  let cachedPing = readCss("--ping", "#f5c2e7");
+  let cachedFg = readCss("--fg", "#cdd6f4");
+
+  const themeObs = new MutationObserver(() => {
+    cachedAccent = readCss("--accent", "#b4befe");
+    cachedPing = readCss("--ping", "#f5c2e7");
+    cachedFg = readCss("--fg", "#cdd6f4");
+  });
+  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+
   const draw = () => {
     if (closed) return;
     rafId = window.requestAnimationFrame(draw);
-    if (!ctx) return;
+    if (!ctx || document.hidden) return;
 
     const { w, h } = syncSize();
     ctx.clearRect(0, 0, w, h);
@@ -89,9 +99,9 @@ export function openVeilWave(
       return;
     }
 
-    const accent = readCss("--accent", "#b4befe");
-    const ping = readCss("--ping", "#f5c2e7");
-    const fg = readCss("--fg", "#cdd6f4");
+    const accent = cachedAccent;
+    const ping = cachedPing;
+    const fg = cachedFg;
 
     const gap = 3;
     const totalGap = gap * (barCount - 1);
@@ -169,6 +179,7 @@ export function openVeilWave(
     closed = true;
     if (rafId !== null) window.cancelAnimationFrame(rafId);
     resizeObs.disconnect();
+    themeObs.disconnect();
     unlistenBands?.();
     unlistenErr?.();
     invoke("audio_stop").catch(console.error);

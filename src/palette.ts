@@ -5,10 +5,13 @@ export interface PaletteCommand {
   title: string;
   hint?: string;
   run: () => void;
+  onHighlight?: () => void;
+  keepsPreview?: boolean;
 }
 
 let commandsGetter: (() => PaletteCommand[]) | null = null;
 let onClose: (() => void) | null = null;
+let onCancel: (() => void) | null = null;
 
 let overlay: HTMLElement | null = null;
 let listEl: HTMLElement | null = null;
@@ -21,6 +24,10 @@ export function setPaletteCommands(getter: () => PaletteCommand[]): void {
 
 export function setPaletteOnClose(cb: () => void): void {
   onClose = cb;
+}
+
+export function setPaletteOnCancel(cb: () => void): void {
+  onCancel = cb;
 }
 
 export function isPaletteOpen(): boolean {
@@ -87,8 +94,13 @@ function renderRows(query: string): void {
       row.appendChild(hint);
     }
 
+    row.addEventListener("mouseenter", () => {
+      const idx = rows.findIndex((r) => r.el === row);
+      if (idx !== -1 && idx !== selected) setSelected(idx);
+    });
+
     row.addEventListener("click", () => {
-      closePalette();
+      closePalette(false, cmd);
       requestAnimationFrame(() => {
         try { cmd.run(); } catch (err) { console.error(err); }
       });
@@ -119,28 +131,32 @@ function setSelected(idx: number): void {
   });
   if (listEl && rows[selected]) {
     rows[selected].el.scrollIntoView({ block: "nearest" });
+    rows[selected].cmd.onHighlight?.();
   }
 }
 
-function closePalette(): void {
+function closePalette(cancelled = true, executedCmd?: PaletteCommand): void {
   if (!overlay) return;
-  const handler = (overlay as unknown as { __keydown?: (e: KeyboardEvent) => void }).__keydown;
-  if (handler) window.removeEventListener("keydown", handler, true);
-  const keepFocus = (overlay as unknown as { __keepFocus?: () => void }).__keepFocus;
-  const palInput = (overlay as unknown as { __input?: HTMLInputElement }).__input;
-  if (keepFocus && palInput) {
-    palInput.removeEventListener("focusout", keepFocus);
+  const meta = overlay as unknown as {
+    __keydown?: (e: KeyboardEvent) => void;
+    __focusout?: (ev: FocusEvent) => void;
+    __focusTimer?: number;
+    __input?: HTMLInputElement;
+  };
+  if (meta.__keydown) window.removeEventListener("keydown", meta.__keydown, true);
+  if (meta.__focusout && meta.__input) {
+    meta.__input.removeEventListener("focusout", meta.__focusout);
+  }
+  if (meta.__focusTimer !== undefined) {
+    window.clearTimeout(meta.__focusTimer);
   }
   overlay.remove();
   overlay = null;
   listEl = null;
   rows = [];
   selected = 0;
-  if (onClose) {
-    const cb = onClose;
-    onClose = null;
-    cb();
-  }
+  if (cancelled || !executedCmd?.keepsPreview) onCancel?.();
+  onClose?.();
 }
 
 export function togglePalette(): void {
@@ -161,8 +177,12 @@ export function togglePalette(): void {
   backdrop.style.pointerEvents = "auto";
 
   const box = document.createElement("div");
-  box.style.margin = "12vh auto 0 auto";
-  box.style.width = "min(520px, 90vw)";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", "Command palette");
+  box.style.margin = "min(12vh, 80px) auto 0 auto";
+  box.style.width = "min(520px, calc(100vw - 24px))";
+  box.style.maxHeight = "calc(100vh - 104px)";
   box.style.boxSizing = "border-box";
   box.style.flex = "none";
   box.style.borderRadius = "12px";
@@ -204,27 +224,35 @@ export function togglePalette(): void {
 
   overlay = backdrop;
   listEl = list;
-  (overlay as unknown as { __input?: HTMLInputElement }).__input = input;
-
-  const keepFocus = () => {
-    if (!overlay) return;
-    input.focus();
+  const meta = overlay as unknown as {
+    __input?: HTMLInputElement;
+    __focusout?: (ev: FocusEvent) => void;
+    __focusTimer?: number;
+    __keydown?: (e: KeyboardEvent) => void;
   };
-  (overlay as unknown as { __keepFocus?: () => void }).__keepFocus = keepFocus;
+  meta.__input = input;
 
   if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
   }
   input.focus({ preventScroll: true });
-  requestAnimationFrame(() => input.focus());
-  setTimeout(() => input.focus(), 50);
+  requestAnimationFrame(() => {
+    if (overlay === backdrop) input.focus();
+  });
+  meta.__focusTimer = window.setTimeout(() => {
+    if (overlay === backdrop) input.focus();
+  }, 50);
 
-  input.addEventListener("focusout", (ev) => {
-    if (!overlay) return;
+  const onFocusOut = (ev: FocusEvent) => {
+    if (overlay !== backdrop) return;
     const target = ev.relatedTarget as HTMLElement | null;
     if (target && overlay.contains(target)) return;
-    setTimeout(() => input.focus(), 0);
-  });
+    window.setTimeout(() => {
+      if (overlay === backdrop) input.focus();
+    }, 0);
+  };
+  meta.__focusout = onFocusOut;
+  input.addEventListener("focusout", onFocusOut);
 
   const handler = (e: KeyboardEvent) => {
     if (e.code === "ArrowDown") {
@@ -241,7 +269,7 @@ export function togglePalette(): void {
       e.preventDefault(); e.stopPropagation();
       if (rows[selected]) {
         const cmd = rows[selected].cmd;
-        closePalette();
+        closePalette(false, cmd);
         requestAnimationFrame(() => {
           try { cmd.run(); } catch (err) { console.error(err); }
         });

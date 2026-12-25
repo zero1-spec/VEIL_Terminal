@@ -1,6 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen, Event } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke, listen, Event, getCurrentWindow } from "./tauri-bridge";
 import "@xterm/xterm/css/xterm.css";
 import { createPane, openPane, disposePane, setPaneHooks, Pane } from "./pane";
 import {
@@ -11,7 +9,17 @@ import {
   getNeighbourPane,
   closePane,
 } from "./layout";
-import { initTheme, cycleTheme, applyTheme, buildXtermTheme, getCurrentTheme, getTheme, THEME_ORDER } from "./themes";
+import {
+  initTheme,
+  cycleTheme,
+  applyTheme,
+  buildXtermTheme,
+  getCurrentTheme,
+  getTheme,
+  getCustomAccent,
+  setCustomAccent,
+  THEME_ORDER,
+} from "./themes";
 import { initBackdrop, setBackdropOptions, notifyBackdropThemeChange } from "./backdrop";
 import { createStatusBar } from "./statusbar";
 import { openSearch, isSearchOpen, setSearchHooks } from "./search";
@@ -21,7 +29,14 @@ import { openVeilTop } from "./tools/veiltop";
 import { loadImageFile, convertImageToLogo, convertImageToPng } from "./logo";
 import { handleTabShortcut, setTabActions } from "./tabs";
 import { toggleHelp, isHelpOpen, setHelpOnClose } from "./help";
-import { togglePalette, isPaletteOpen, setPaletteCommands, setPaletteOnClose } from "./palette";
+import {
+  togglePalette,
+  isPaletteOpen,
+  setPaletteCommands,
+  setPaletteOnClose,
+  setPaletteOnCancel,
+} from "./palette";
+import { openShellPicker as showShellPicker, isShellPickerOpen } from "./shell-picker";
 import {
   loadSettings,
   applySettings,
@@ -40,8 +55,9 @@ import {
 } from "./settings";
 
 function applyThemeByName(name: string): void {
+  const nextTheme = getTheme(name);
+  if (!nextTheme) return;
   applyTheme(name);
-  const nextTheme = getTheme(name)!;
   tabs.forEach((tab) => {
     tab.panes.forEach((pane) => {
       pane.term.options.theme = buildXtermTheme(nextTheme);
@@ -74,76 +90,23 @@ function createTabWithShell(shell: ShellInfo): void {
   }).catch((e) => showFatal(String(e)));
 }
 
-function openShellPicker() {
-  if (shellPicker) return;
-  const backdrop = document.createElement("div");
-  Object.assign(backdrop.style, {
-    position: "fixed",
-    top: "0", left: "0", right: "0", bottom: "0",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: "100",
-  });
-
-  const list = document.createElement("div");
-  list.className = "shell-picker";
-  Object.assign(list.style, {
-    position: "relative",
-    minWidth: "260px",
-    maxHeight: "400px",
-    overflowY: "auto",
-    padding: "12px",
-    border: `1px solid var(--accent)`,
-    borderRadius: "12px",
-    background: "color-mix(in srgb, var(--bg) 85%, transparent)",
-    color: "var(--fg)",
-    fontFamily: '"JetBrains Mono", monospace',
-    fontSize: "13px",
-    zIndex: "101",
-  });
-
-  const title = document.createElement("div");
-  title.textContent = "Select shell";
-  Object.assign(title.style, {
-    marginBottom: "10px",
-    fontWeight: "bold",
-    color: "var(--accent)",
-  });
-  list.appendChild(title);
-
-  shells.forEach((shell, idx) => {
-    const item = document.createElement("div");
-    item.className = `shell-item${idx === 0 ? " selected" : ""}`;
-    item.dataset.shellId = shell.id;
-    item.textContent = `${idx + 1}. ${shell.name}`;
-    Object.assign(item.style, {
-      padding: "8px 10px",
-      marginBottom: "6px",
-      borderRadius: "6px",
-      cursor: "pointer",
-    });
-    item.addEventListener("mouseenter", () => {
-      list.querySelectorAll<HTMLElement>(".shell-item").forEach((el) => el.classList.remove("selected"));
-      item.classList.add("selected");
-    });
-    item.addEventListener("click", async (clickEvent) => {
-      clickEvent.stopPropagation();
-      if ((clickEvent as any).shiftKey) {
-        replaceActivePaneShell(shell.id);
-      } else {
-        const tab = await createTab(shell);
-        if (!tab) return;
-        setActivePane(tab, tab.activePaneId!);
+function openShellPicker(): void {
+  showShellPicker(shells, {
+    onSelect: async (shell, replaceActive) => {
+      try {
+        if (replaceActive) {
+          replaceActivePaneShell(shell.id);
+        } else {
+          const tab = await createTab(shell);
+          if (!tab) return;
+          setActivePane(tab, tab.activePaneId!);
+        }
+      } catch (err) {
+        showFatal(String(err));
       }
-      closeShellPicker();
-    });
-    list.appendChild(item);
+    },
+    onClose: () => focusActive(),
   });
-
-  backdrop.appendChild(list);
-  document.body.appendChild(backdrop);
-  shellPicker = backdrop;
 }
 
 function moveFocus(direction: "left" | "right" | "up" | "down"): void {
@@ -152,12 +115,6 @@ function moveFocus(direction: "left" | "right" | "up" | "down"): void {
   if (neighbour) {
     setActivePane(activeTab, neighbour.id);
   }
-}
-
-function closeShellPicker() {
-  if (!shellPicker) return;
-  shellPicker.remove();
-  shellPicker = null;
 }
 
 // Hot reload would leave old window listeners alive (every shortcut runs twice). Reload fully instead.
@@ -370,6 +327,9 @@ setPaneHooks({
   onLaunchTool: (pane, tool) => {
     launchToolInPane(pane, tool);
   },
+  onThemeChange: (themeName) => {
+    if (THEME_ORDER.includes(themeName)) applyThemeByName(themeName);
+  },
   getLogoUrl: getCachedLogoUrl,
 });
 
@@ -391,8 +351,6 @@ interface ShellInfo {
 
 let shells: ShellInfo[] = [];
 
-let shellPicker: HTMLElement | null = null;
-
 function getActivePane(): Pane | null {
   if (!activeTab || !activeTab.activePaneId) return null;
   return activeTab.panes.get(activeTab.activePaneId) ?? null;
@@ -400,6 +358,22 @@ function getActivePane(): Pane | null {
 
 function focusActive(): void {
   getActivePane()?.term.focus();
+}
+
+function fitAndResizePane(pane: Pane): void {
+  pane.fit();
+  if (pane.ptyId !== null) {
+    invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
+  }
+}
+
+function disposePaneResources(pane: Pane): void {
+  activeTools.get(pane.id)?.();
+  activeTools.delete(pane.id);
+  if (pane.ptyId !== null) {
+    ptyIdToPane.delete(pane.ptyId);
+  }
+  disposePane(pane);
 }
 
 function switchToTab(tab: Tab): void {
@@ -410,14 +384,9 @@ function switchToTab(tab: Tab): void {
   updateTabBar();
   requestAnimationFrame(() => {
     const pane = getActivePane();
-    if (pane) {
-      pane.fit();
-      if (pane.ptyId !== null) {
-        invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
-      }
-    }
-      focusActive();
-    });
+    if (pane) fitAndResizePane(pane);
+    focusActive();
+  });
 }
 
 // Single source of truth: tabs.ts calls back into these.
@@ -437,16 +406,65 @@ setTabActions({
     if (tabs[index]) switchToTab(tabs[index]);
   },
   pickerOpen: () =>
-    shellPicker !== null || isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen(),
+    isShellPickerOpen() || isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen(),
 });
+let paletteSavedTheme: string | null = null;
+
+function collapseToSinglePane(tab: Tab): void {
+  const keepId = tab.activePaneId;
+  if (!keepId || tab.panes.size <= 1) return;
+  const toClose = Array.from(tab.panes.keys()).filter((id) => id !== keepId);
+  for (const id of toClose) {
+    closePaneById(tab, id);
+  }
+  setActivePane(tab, keepId);
+}
+
+function applyLayoutPreset(mode: "single" | "row" | "column"): void {
+  if (!activeTab) return;
+  if (mode === "single") {
+    collapseToSinglePane(activeTab);
+    return;
+  }
+  if (activeTab.panes.size > 1) {
+    collapseToSinglePane(activeTab);
+    requestAnimationFrame(() => splitActivePane(mode));
+    return;
+  }
+  splitActivePane(mode);
+}
+
 setHelpOnClose(() => focusActive());
-setPaletteOnClose(() => focusActive());
 setSettingsOnClose(() => focusActive());
+setPaletteOnClose(() => {
+  paletteSavedTheme = null;
+  focusActive();
+});
+setPaletteOnCancel(() => {
+  if (paletteSavedTheme && paletteSavedTheme !== getCurrentTheme()) {
+    applyThemeByName(paletteSavedTheme);
+  }
+  paletteSavedTheme = null;
+});
 setPaletteCommands(() => {
+  paletteSavedTheme = getCurrentTheme();
   const shellCmds = shells.map((shell) => ({
     id: `shell.new.${shell.id}`,
     title: `New tab: ${shell.name}`,
     run: () => createTabWithShell(shell),
+  }));
+  const themeCmds = THEME_ORDER.map((name) => ({
+    id: `theme.set.${name}`,
+    title: `Theme: ${name}`,
+    hint: name === getCurrentTheme() ? "active" : "preview",
+    keepsPreview: true,
+    onHighlight: () => {
+      if (getCurrentTheme() !== name) applyThemeByName(name);
+    },
+    run: () => {
+      paletteSavedTheme = null;
+      applyThemeByName(name);
+    },
   }));
   return [
     { id: "tab.new", title: "New tab", hint: "Ctrl+Shift+T", run: () => { createTab().catch((e) => showFatal(String(e))) } },
@@ -456,8 +474,13 @@ setPaletteCommands(() => {
     { id: "tab.prev", title: "Previous tab", hint: "Ctrl+PageUp", run: () => { stepTab(-1); } },
     { id: "pane.splitRight", title: "Split right", hint: "Ctrl+Shift+D", run: () => splitActivePane("row") },
     { id: "pane.splitDown", title: "Split down", hint: "Ctrl+Shift+E", run: () => splitActivePane("column") },
+    { id: "layout.single", title: "Layout: Single pane", hint: "preset", run: () => applyLayoutPreset("single") },
+    { id: "layout.row", title: "Layout: Side-by-side split", hint: "preset", run: () => applyLayoutPreset("row") },
+    { id: "layout.column", title: "Layout: Stacked split", hint: "preset", run: () => applyLayoutPreset("column") },
+    { id: "layout.reset", title: "Reset layout", hint: "single pane", run: () => applyLayoutPreset("single") },
     { id: "shell.picker", title: "Change shell...", hint: "Ctrl+Shift+S", run: () => { try { openShellPicker(); } catch (err) { console.error(err); } } },
-    { id: "theme.next", title: "Next theme", hint: "Ctrl+Shift+Y", run: () => applyNextTheme() },
+    { id: "theme.next", title: "Next theme", hint: "Ctrl+Shift+Y", keepsPreview: true, run: () => applyNextTheme() },
+    ...themeCmds,
     { id: "font.bigger", title: "Increase font size", hint: "Ctrl+=", run: () => changeFontSize(1) },
     { id: "font.smaller", title: "Decrease font size", hint: "Ctrl+-", run: () => changeFontSize(-1) },
     { id: "font.reset", title: "Reset font size", hint: "Ctrl+0", run: () => changeFontSize("reset") },
@@ -516,7 +539,13 @@ async function spawnShellInPane(
       handlePaneExit(pane);
     }),
   ]);
-  pane.unlisten.push(unlistenOut, unlistenExit);
+  pane.unlisten.push(unlistenOut, unlistenExit, () => {
+    if (startupSettleTimer !== null) {
+      window.clearTimeout(startupSettleTimer);
+      startupSettleTimer = null;
+    }
+    startupFetchPending = false;
+  });
 
   // Now spawn with the pre-assigned id.
   try {
@@ -563,18 +592,12 @@ function closePaneById(tab: Tab, paneId: string): void {
   if (!pane) return;
   const result = closePane(tab, paneId);
   if (result === "tab-closed") return;
-  activeTools.get(pane.id)?.();
-  disposePane(pane);
+  disposePaneResources(pane);
   setActivePane(tab, tab.activePaneId!);
   const tabRef = tab;
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      tabRef.panes.forEach((p) => {
-        p.fit();
-        if (p.ptyId !== null) {
-          invoke("pty_resize", { id: p.ptyId, cols: p.term.cols, rows: p.term.rows }).catch(console.error);
-        }
-      });
+      tabRef.panes.forEach(fitAndResizePane);
       focusActive();
     });
   });
@@ -666,10 +689,7 @@ async function closeTab(tabId: string): Promise<void> {
 
   if (tabs.length === 0) {
     // No tabs left: kill pty and close the window.
-    tab.panes.forEach((pane) => {
-      activeTools.get(pane.id)?.();
-      disposePane(pane);
-    });
+    tab.panes.forEach(disposePaneResources);
     tab.container.remove();
     invoke("win_close").catch(console.error);
     activeTab = null;
@@ -678,10 +698,7 @@ async function closeTab(tabId: string): Promise<void> {
   }
 
   // Otherwise: dispose pane (kills pty, cleans tool/listeners, removes container).
-  tab.panes.forEach((pane) => {
-    activeTools.get(pane.id)?.();
-    disposePane(pane);
-  });
+  tab.panes.forEach(disposePaneResources);
   tab.container.remove();
 
   // Activate the neighbour tab (index min(i, length-1)).
@@ -695,10 +712,7 @@ async function closeTab(tabId: string): Promise<void> {
   requestAnimationFrame(() => {
     const pane = nextTab.panes.get(nextTab.activePaneId!);
     if (pane) {
-      pane.fit();
-      if (pane.ptyId !== null) {
-        invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
-      }
+      fitAndResizePane(pane);
       focusActive();
     }
   });
@@ -747,14 +761,7 @@ function changeFontSize(delta: number | "reset"): void {
   });
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      tabs.forEach((tab) => {
-        tab.panes.forEach((pane) => {
-          pane.fit();
-          if (pane.ptyId !== null) {
-            invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
-          }
-        });
-      });
+      tabs.forEach((tab) => tab.panes.forEach(fitAndResizePane));
       focusActive();
     });
   });
@@ -858,7 +865,7 @@ window.addEventListener(
       event.preventDefault();
       return;
     }
-    if (shellPicker) return; // While picker is open, keys go to the picker.
+    if (isShellPickerOpen()) return; // While picker is open, keys go to the picker.
     if (
       event.code === "F1" &&
       event.type === "keydown" &&
@@ -898,11 +905,12 @@ window.addEventListener(
         changeFontSize("reset");
         return;
       }
-      if (event.code === "KeyP") {
+      if (event.code === "KeyP" && !event.repeat) {
         togglePalette();
         return;
       }
     }
+    if (event.repeat) return;
     if (event.key === "F11") {
       try { await invoke("win_fullscreen"); } catch (err) { console.error(err); }
       return;
@@ -993,80 +1001,12 @@ function splitActivePane(direction: "row" | "column"): void {
     const tabRef = activeTab;
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        tabRef.panes.forEach((p) => {
-          p.fit();
-          if (p.ptyId !== null) {
-            invoke("pty_resize", { id: p.ptyId, cols: p.term.cols, rows: p.term.rows }).catch(console.error);
-          }
-        });
-      focusActive();
+        tabRef.panes.forEach(fitAndResizePane);
+        focusActive();
+      });
     });
-  });
+  }
 }
-}
-
-// Shell picker keyboard handling.
-window.addEventListener(
-  "keydown",
-  async (event) => {
-    if (!shellPicker) return;
-    event.preventDefault();
-    if (event.key === "Escape") {
-      closeShellPicker();
-      return;
-    }
-    if (event.key === "Enter") {
-      const selected = shellPicker.querySelector<HTMLElement>(".shell-item.selected");
-      if (selected) {
-        const shellId = selected.dataset.shellId;
-        if (shellId) {
-          if (event.shiftKey) {
-            // Shift+Enter: replace shell of active pane only.
-            replaceActivePaneShell(shellId);
-          } else {
-            // Enter: open in a new tab.
-            const shell = shells.find((s) => s.id === shellId);
-            const tab = await createTab(shell);
-            if (!tab) return;
-            setActivePane(tab, tab.activePaneId!);
-          }
-        }
-      }
-      return;
-    }
-    // Number keys 1-9 select directly.
-    const num = event.key;
-    if (num >= "1" && num <= "9") {
-      const idx = parseInt(num, 10) - 1;
-      if (shells[idx]) {
-        const shell = shells[idx];
-        if (event.shiftKey) {
-          replaceActivePaneShell(shell.id);
-        } else {
-          const tab = await createTab(shell);
-          if (!tab) return;
-          setActivePane(tab, tab.activePaneId!);
-        }
-      }
-      return;
-    }
-    // Arrow keys move selection.
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      const items = shellPicker.querySelectorAll<HTMLElement>(".shell-item");
-      const current = Array.from(items).findIndex((el) => el.classList.contains("selected"));
-      let next = current;
-      if (event.key === "ArrowDown") next = (current + 1) % items.length;
-      else next = (current - 1 + items.length) % items.length;
-      items[current]?.classList.remove("selected");
-      items[next]?.classList.add("selected");
-      items[next]?.scrollIntoView({ block: "nearest" });
-      return;
-    }
-  },
-  true
-);
-
-// Shell picker keyboard handling.
 // --- Alt + right-drag: resize window (south-east corner by default) ---
   host!.addEventListener("mousedown", (event) => {
   if (!event.altKey) return;
@@ -1109,87 +1049,26 @@ function addResizeHandle(direction: string, css: Record<string, string>) {
   host!.appendChild(handle);
 }
 
-const HANDLE = 6;
-addResizeHandle("east", {
-  position: "absolute",
-  top: "0",
-  right: "0",
-  width: `${HANDLE}px`,
-  height: "100%",
-  cursor: "ew-resize",
-  zIndex: "10",
-  background: "transparent",
-});
-addResizeHandle("west", {
-  position: "absolute",
-  top: "0",
-  left: "0",
-  width: `${HANDLE}px`,
-  height: "100%",
-  cursor: "ew-resize",
-  zIndex: "10",
-  background: "transparent",
-});
-addResizeHandle("north", {
-  position: "absolute",
-  top: "0",
-  left: "0",
-  height: `${HANDLE}px`,
-  width: "100%",
-  cursor: "ns-resize",
-  zIndex: "10",
-  background: "transparent",
-});
-addResizeHandle("south", {
-  position: "absolute",
-  bottom: "0",
-  left: "0",
-  height: `${HANDLE}px`,
-  width: "100%",
-  cursor: "ns-resize",
-  zIndex: "10",
-  background: "transparent",
-});
-addResizeHandle("north-east", {
-  position: "absolute",
-  top: "0",
-  right: "0",
-  width: `${HANDLE}px`,
-  height: `${HANDLE}px`,
-  cursor: "nesw-resize",
-  zIndex: "10",
-  background: "transparent",
-});
-addResizeHandle("north-west", {
-  position: "absolute",
-  top: "0",
-  left: "0",
-  width: `${HANDLE}px`,
-  height: `${HANDLE}px`,
-  cursor: "nwse-resize",
-  zIndex: "10",
-  background: "transparent",
-});
-addResizeHandle("south-east", {
-  position: "absolute",
-  bottom: "0",
-  right: "0",
-  width: `${HANDLE}px`,
-  height: `${HANDLE}px`,
-  cursor: "nwse-resize",
-  zIndex: "10",
-  background: "transparent",
-});
-addResizeHandle("south-west", {
-  position: "absolute",
-  bottom: "0",
-  left: "0",
-  width: `${HANDLE}px`,
-  height: `${HANDLE}px`,
-  cursor: "nesw-resize",
-  zIndex: "10",
-  background: "transparent",
-});
+const HANDLE = `${6}px`;
+const RESIZE_HANDLES: [string, Record<string, string>][] = [
+  ["east", { top: "0", right: "0", width: HANDLE, height: "100%", cursor: "ew-resize" }],
+  ["west", { top: "0", left: "0", width: HANDLE, height: "100%", cursor: "ew-resize" }],
+  ["north", { top: "0", left: "0", height: HANDLE, width: "100%", cursor: "ns-resize" }],
+  ["south", { bottom: "0", left: "0", height: HANDLE, width: "100%", cursor: "ns-resize" }],
+  ["north-east", { top: "0", right: "0", width: HANDLE, height: HANDLE, cursor: "nesw-resize" }],
+  ["north-west", { top: "0", left: "0", width: HANDLE, height: HANDLE, cursor: "nwse-resize" }],
+  ["south-east", { bottom: "0", right: "0", width: HANDLE, height: HANDLE, cursor: "nwse-resize" }],
+  ["south-west", { bottom: "0", left: "0", width: HANDLE, height: HANDLE, cursor: "nesw-resize" }],
+];
+
+for (const [direction, css] of RESIZE_HANDLES) {
+  addResizeHandle(direction, {
+    position: "absolute",
+    zIndex: "10",
+    background: "transparent",
+    ...css,
+  });
+}
 
 // Fit after fonts are ready so cell size is measured correctly, then spawn.
 document.fonts.ready.then(async () => {
@@ -1318,6 +1197,24 @@ document.fonts.ready.then(async () => {
       list: () => THEME_ORDER,
       get: getCurrentTheme,
       set: (name) => applyThemeByName(name),
+      getAccent: getCustomAccent,
+      setAccent: (hex) => {
+        setCustomAccent(hex);
+        const cur = getTheme(getCurrentTheme());
+        if (cur) {
+          tabs.forEach((t) => {
+            t.panes.forEach((p) => {
+              p.term.options.theme = buildXtermTheme(cur);
+            });
+          });
+        }
+        notifyBackdropThemeChange();
+        syncVeilfetchConfig(loadSettings().veilfetch);
+      },
+      getSwatches: (name) => {
+        const t = getTheme(name);
+        return t ? [t.bg, t.fg, t.accent, t.ping, t.down, t.up] : [];
+      },
     });
 
     initBackdrop(saved.atmosphere, saved.motion);

@@ -25,8 +25,9 @@ function clampByte(v: number): number {
 }
 
 function adjustChannel(v: number, brightness: number, contrast: number, invert: boolean): number {
+  const safeContrast = Math.max(-100, Math.min(100, contrast));
   let c = v + brightness * 2.55;
-  const factor = (259 * (contrast * 2.55 + 255)) / (255 * (259 - contrast * 2.55));
+  const factor = (259 * (safeContrast * 2.55 + 255)) / (255 * (259 - safeContrast * 2.55));
   c = factor * (c - 128) + 128;
   c = clampByte(c);
   return invert ? 255 - c : c;
@@ -71,7 +72,10 @@ export function convertImageToLogo(img: HTMLImageElement, opts: CustomLogoOption
   const canvas = document.createElement("canvas");
   canvas.width = pxW;
   canvas.height = pxH;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Could not create 2D canvas context for logo conversion");
+  }
   ctx.drawImage(img, 0, 0, pxW, pxH);
   const data = ctx.getImageData(0, 0, pxW, pxH).data;
 
@@ -219,7 +223,10 @@ export async function convertImageToPng(
   const canvas = document.createElement("canvas");
   canvas.width = outW;
   canvas.height = outH;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Could not create 2D canvas context for PNG logo");
+  }
 
   if (opts.rounded) {
     const r = Math.round(Math.min(outW, outH) * 0.12);

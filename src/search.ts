@@ -64,6 +64,8 @@ function jumpToMatch(pane: Pane, idx: number): void {
 
 export function closeSearch(): void {
   if (!searchEl) return;
+  const clearTimer = (searchEl as unknown as { __clearTimer?: () => void }).__clearTimer;
+  clearTimer?.();
   if (windowKeyHandler) {
     window.removeEventListener("keydown", windowKeyHandler, true);
     windowKeyHandler = null;
@@ -134,11 +136,24 @@ export function openSearch(): void {
   inputEl = input;
   countEl = count;
 
+  let searchTimer: number | null = null;
+  (box as unknown as { __clearTimer?: () => void }).__clearTimer = () => {
+    if (searchTimer !== null) {
+      window.clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+  };
+
   input.addEventListener("input", () => {
-    const active = getPaneCb?.();
-    if (!active) return;
-    matches = findMatches(active, input.value);
-    jumpToMatch(active, matches.length - 1);
+    if (searchTimer !== null) window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => {
+      searchTimer = null;
+      if (!searchEl) return;
+      const active = getPaneCb?.();
+      if (!active) return;
+      matches = findMatches(active, input.value);
+      jumpToMatch(active, matches.length - 1);
+    }, 60);
   });
 
   input.addEventListener("keydown", (e: KeyboardEvent) => {
