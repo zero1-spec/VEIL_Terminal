@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "preview": "vite preview",
+    "screenshots": "node scripts/capture-screenshots.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
