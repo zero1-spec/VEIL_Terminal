@@ -1,4 +1,4 @@
-import type { Pane } from "./pane";
+import type { Pane } from "../core/pane";
 
 let searchEl: HTMLElement | null = null;
 let inputEl: HTMLInputElement | null = null;
@@ -91,10 +91,14 @@ export function openSearch(): void {
 
   const box = document.createElement("div");
   box.id = "search-bar";
+  box.setAttribute("role", "search");
+  box.setAttribute("aria-label", "Scrollback search");
   Object.assign(box.style, {
     position: "fixed",
-    top: "16px",
-    right: "18px",
+    top: "12px",
+    right: "12px",
+    maxWidth: "calc(100vw - 24px)",
+    boxSizing: "border-box",
     display: "flex",
     alignItems: "center",
     gap: "8px",
@@ -111,8 +115,10 @@ export function openSearch(): void {
   const input = document.createElement("input");
   input.type = "text";
   input.placeholder = "Search scrollback…";
+  input.setAttribute("aria-label", "Search query");
   Object.assign(input.style, {
-    width: "190px",
+    width: "min(190px, calc(100vw - 108px))",
+    minWidth: "0",
     background: "var(--selection)",
     color: "var(--fg)",
     border: "1px solid var(--dim)",

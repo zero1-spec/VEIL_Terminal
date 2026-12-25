@@ -328,6 +328,11 @@ let fastfetchActions: {
   install: () => Promise<string>;
   preview: (engine: FetchEngine) => void;
 } | null = null;
+let openStickerGalleryCb: (() => void) | null = null;
+
+export function setStickerGalleryCallback(cb: () => void): void {
+  openStickerGalleryCb = cb;
+}
 let customLogoActions: {
   processFile: (file: File, opts: CustomLogoOptions, previewTarget: HTMLElement) => Promise<void>;
   reprocess: (opts: CustomLogoOptions, previewTarget: HTMLElement) => Promise<boolean>;
@@ -551,7 +556,7 @@ function openSettings(): void {
 
     const labelEl = document.createElement("div");
     labelEl.textContent = label;
-    Object.assign(labelEl.style, { color: "var(--fg)", width: "140px", flexShrink: "0" });
+    Object.assign(labelEl.style, { color: "var(--fg)", width: "min(140px, 38%)", flexShrink: "0" });
     row.appendChild(labelEl);
 
     const input = document.createElement("input");
@@ -595,7 +600,7 @@ function openSettings(): void {
 
     const lbl = document.createElement("div");
     lbl.textContent = label;
-    Object.assign(lbl.style, { color: "var(--fg)", width: "140px", flexShrink: "0" });
+    Object.assign(lbl.style, { color: "var(--fg)", width: "min(140px, 38%)", flexShrink: "0" });
     row.appendChild(lbl);
 
     const input = document.createElement("input");
@@ -932,6 +937,20 @@ function openSettings(): void {
   logoRow.appendChild(posSelect);
   box.appendChild(logoRow);
 
+  const stickerRow = document.createElement("div");
+  Object.assign(stickerRow.style, { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" });
+  const stickerLbl = document.createElement("div");
+  stickerLbl.textContent = "Sticker gallery";
+  Object.assign(stickerLbl.style, { color: "var(--fg)", width: "140px", flexShrink: "0" });
+  const stickerBtn = makeButton("Open Sticker Gallery");
+  stickerBtn.addEventListener("click", () => {
+    closeSettings();
+    openStickerGalleryCb?.();
+  });
+  stickerRow.appendChild(stickerLbl);
+  stickerRow.appendChild(stickerBtn);
+  box.appendChild(stickerRow);
+
   // Custom image logo controls (visible when logo === "custom")
   const customBox = document.createElement("div");
   Object.assign(customBox.style, {
@@ -1240,7 +1259,7 @@ function openSettings(): void {
   const modGrid = document.createElement("div");
   Object.assign(modGrid.style, {
     display: "grid",
-    gridTemplateColumns: "repeat(3, 1fr)",
+    gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))",
     gap: "4px 8px",
     fontSize: "11px",
   });
@@ -1398,7 +1417,8 @@ function openSettings(): void {
   overlay = backdrop;
 
   const handler = (e: KeyboardEvent) => {
-    if (e.code === "Escape") {
+    if (e.type !== "keydown") return;
+    if (e.code === "Escape" && !e.repeat) {
       e.preventDefault();
       e.stopPropagation();
       closeSettings();
@@ -1410,7 +1430,7 @@ function openSettings(): void {
       !e.altKey &&
       !e.metaKey &&
       e.code === "Comma" &&
-      e.type === "keydown"
+      !e.repeat
     ) {
       e.preventDefault();
       e.stopPropagation();

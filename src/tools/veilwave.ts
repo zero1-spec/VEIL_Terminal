@@ -1,4 +1,4 @@
-import { invoke, listen, UnlistenFn } from "../tauri-bridge";
+import { invoke, listen, UnlistenFn } from "../core/tauri-bridge";
 
 type ColorStyle = "gradient" | "accent" | "rainbow";
 
@@ -57,7 +57,7 @@ export function openVeilWave(
 
   const syncSize = () => {
     const rect = canvasWrap.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.max(1, Math.floor(rect.width));
     const h = Math.max(1, Math.floor(rect.height));
     if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
@@ -85,10 +85,21 @@ export function openVeilWave(
   });
   themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
 
-  const draw = () => {
-    if (closed) return;
+  const schedule = () => {
+    if (closed || document.hidden) {
+      rafId = null;
+      return;
+    }
     rafId = window.requestAnimationFrame(draw);
-    if (!ctx || document.hidden) return;
+  };
+
+  const draw = () => {
+    if (closed || document.hidden) {
+      rafId = null;
+      return;
+    }
+    schedule();
+    if (!ctx) return;
 
     const { w, h } = syncSize();
     ctx.clearRect(0, 0, w, h);
@@ -148,8 +159,21 @@ export function openVeilWave(
     }
   };
 
-  rafId = window.requestAnimationFrame(draw);
+  const onVisibilityChange = () => {
+    if (document.hidden) {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    } else if (!closed && rafId === null) {
+      schedule();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
 
+  schedule();
+
+  let audioStarted = false;
   Promise.all([
     listen<number[]>("veilwave-bands", (ev) => {
       rawBands = ev.payload;
@@ -168,6 +192,7 @@ export function openVeilWave(
       }
       unlistenBands = u1;
       unlistenErr = u2;
+      audioStarted = true;
       return invoke("audio_start");
     })
     .catch((err) => {
@@ -177,22 +202,34 @@ export function openVeilWave(
   const cleanup = () => {
     if (closed) return;
     closed = true;
-    if (rafId !== null) window.cancelAnimationFrame(rafId);
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    document.removeEventListener("visibilitychange", onVisibilityChange);
     resizeObs.disconnect();
     themeObs.disconnect();
     unlistenBands?.();
     unlistenErr?.();
-    invoke("audio_stop").catch(console.error);
+    if (audioStarted) invoke("audio_stop").catch(console.error);
     overlay.removeEventListener("keydown", onKey);
     overlay.remove();
     onClose();
   };
 
   const onKey = (e: KeyboardEvent) => {
+    if (e.type !== "keydown") return;
+    if (
+      e.code === "F1" ||
+      (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "Comma") ||
+      (e.ctrlKey && e.shiftKey && e.code === "KeyP")
+    ) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const k = e.key.toLowerCase();
-    if (k === "q" || e.code === "Escape") {
+    if ((k === "q" || e.code === "Escape") && !e.repeat) {
       cleanup();
       return;
     }
@@ -208,7 +245,7 @@ export function openVeilWave(
     } else if (e.code === "ArrowLeft") {
       barCount = Math.max(32, barCount - 8);
       updateHeader();
-    } else if (k === "c") {
+    } else if (k === "c" && !e.repeat) {
       colorStyle =
         colorStyle === "gradient" ? "accent" : colorStyle === "accent" ? "rainbow" : "gradient";
       updateHeader();

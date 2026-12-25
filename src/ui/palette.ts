@@ -247,7 +247,9 @@ export function togglePalette(): void {
     if (overlay !== backdrop) return;
     const target = ev.relatedTarget as HTMLElement | null;
     if (target && overlay.contains(target)) return;
-    window.setTimeout(() => {
+    if (meta.__focusTimer !== undefined) window.clearTimeout(meta.__focusTimer);
+    meta.__focusTimer = window.setTimeout(() => {
+      meta.__focusTimer = undefined;
       if (overlay === backdrop) input.focus();
     }, 0);
   };
@@ -255,6 +257,7 @@ export function togglePalette(): void {
   input.addEventListener("focusout", onFocusOut);
 
   const handler = (e: KeyboardEvent) => {
+    if (e.type !== "keydown") return;
     if (e.code === "ArrowDown") {
       e.preventDefault(); e.stopPropagation();
       setSelected(selected + 1);

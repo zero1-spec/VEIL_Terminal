@@ -1,4 +1,4 @@
-import { getCurrentTheme, getTheme } from "./themes";
+import { getCurrentTheme, getTheme, hexToRgb } from "./themes";
 
 type Rgb = [number, number, number];
 
@@ -22,19 +22,12 @@ let fadeStart = 0;
 const FADE_MS = 300;
 const FRAME_MS = 1000 / 30;
 
-function parseHex(hex: string): Rgb {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return [30, 30, 46];
-  const n = parseInt(m[1], 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
 function readThemeColors(): { bg: Rgb; accent: Rgb; ping: Rgb } {
   const t = getTheme(getCurrentTheme());
   return {
-    bg: parseHex(t?.bg ?? "#1e1e2e"),
-    accent: parseHex(t?.accent ?? "#b4befe"),
-    ping: parseHex(t?.ping ?? "#b4befe"),
+    bg: hexToRgb(t?.bg, [30, 30, 46]),
+    accent: hexToRgb(t?.accent, [180, 190, 254]),
+    ping: hexToRgb(t?.ping, [180, 190, 254]),
   };
 }
 
@@ -192,7 +185,7 @@ function ensureLoop(): void {
 function syncSize(): void {
   if (!canvas || !canvas.parentElement || !ctx) return;
   const rect = canvas.parentElement.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   cssW = Math.max(1, Math.floor(rect.width));
   cssH = Math.max(1, Math.floor(rect.height));
   const pw = Math.floor(cssW * dpr);

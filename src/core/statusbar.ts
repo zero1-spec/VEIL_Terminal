@@ -53,6 +53,7 @@ function formatClock(): string {
 export function createStatusBar(): {
   el: HTMLElement;
   render: (state: StatusBarState) => void;
+  dispose: () => void;
 } {
   const bar = document.createElement("div");
   bar.id = "statusbar";
@@ -129,11 +130,15 @@ export function createStatusBar(): {
   };
 
   // Refresh clock once per 30s (negligible CPU).
-  window.setInterval(() => {
+  const clockTimer = window.setInterval(() => {
     if (lastState && !document.hidden) {
       render(lastState);
     }
   }, 30000);
 
-  return { el: bar, render };
+  return {
+    el: bar,
+    render,
+    dispose: () => window.clearInterval(clockTimer),
+  };
 }

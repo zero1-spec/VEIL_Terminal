@@ -146,20 +146,28 @@ export function openVeilClock(
   };
 
   const onKey = (e: KeyboardEvent) => {
+    if (e.type !== "keydown") return;
+    if (
+      e.code === "F1" ||
+      (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "Comma") ||
+      (e.ctrlKey && e.shiftKey && e.code === "KeyP")
+    ) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const k = e.key.toLowerCase();
-    if (k === "q" || e.code === "Escape") {
+    if ((k === "q" || e.code === "Escape") && !e.repeat) {
       cleanup();
       return;
     }
-    if (k === "m") {
+    if (k === "m" && !e.repeat) {
       running = false;
       mode = mode === "clock" ? "timer" : mode === "timer" ? "stopwatch" : "clock";
       render();
       return;
     }
-    if (e.code === "Space") {
+    if (e.code === "Space" && !e.repeat) {
       if (mode !== "clock") {
         running = !running;
         lastTick = performance.now();
@@ -167,19 +175,19 @@ export function openVeilClock(
       }
       return;
     }
-    if (k === "r") {
+    if (k === "r" && !e.repeat) {
       running = false;
       if (mode === "timer") timerRemainingMs = 5 * 60 * 1000;
       if (mode === "stopwatch") swElapsedMs = 0;
       render();
       return;
     }
-    if (k === "s") {
+    if (k === "s" && !e.repeat) {
       showSeconds = !showSeconds;
       render();
       return;
     }
-    if (k === "h") {
+    if (k === "h" && !e.repeat) {
       use24h = !use24h;
       render();
       return;

@@ -81,7 +81,9 @@ function buildContent(): HTMLElement {
         ["Ctrl+Shift+H", "Toggle scrollback search"],
         ["Enter / Shift+Enter", "Next / previous search match"],
         ["Esc (in search)", "Close search"],
-        ["veilfetch / veilclock / veilwave / veiltop", "Built-in tools (run in shell or Ctrl+Shift+P)"],
+        ["veilfetch / veilclock / veilwave / veiltop / veilmatrix", "Built-in tools (run in shell or Ctrl+Shift+P)"],
+        ["stickers / veilfetch --sticker", "Open original veilfetch Sticker Gallery"],
+        ["veilmatrix keys", "c color · m charset · ↑/↓ speed · ←/→ density · b glow · Space pause · q/Esc quit"],
         ["Ctrl+Shift+P", "Command palette"],
         ["Ctrl+,", "Settings"],
       ],
@@ -161,6 +163,7 @@ export function toggleHelp(): void {
   overlay = backdrop;
 
   const handler = (e: KeyboardEvent) => {
+    if (e.type !== "keydown") return;
     if (e.code === "Escape" || e.code === "F1") {
       e.preventDefault();
       e.stopPropagation();

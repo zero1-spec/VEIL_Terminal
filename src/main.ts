@@ -1,6 +1,6 @@
-import { invoke, listen, Event, getCurrentWindow } from "./tauri-bridge";
+import { invoke, listen, Event, getCurrentWindow } from "./core/tauri-bridge";
 import "@xterm/xterm/css/xterm.css";
-import { createPane, openPane, disposePane, setPaneHooks, Pane } from "./pane";
+import { createPane, openPane, disposePane, setPaneHooks, Pane } from "./core/pane";
 import {
   createLeafTab,
   setActivePane,
@@ -8,7 +8,7 @@ import {
   splitPane,
   getNeighbourPane,
   closePane,
-} from "./layout";
+} from "./core/layout";
 import {
   initTheme,
   cycleTheme,
@@ -18,25 +18,33 @@ import {
   getTheme,
   getCustomAccent,
   setCustomAccent,
+  hexToRgb,
   THEME_ORDER,
-} from "./themes";
-import { initBackdrop, setBackdropOptions, notifyBackdropThemeChange } from "./backdrop";
-import { createStatusBar } from "./statusbar";
-import { openSearch, isSearchOpen, setSearchHooks } from "./search";
+} from "./core/themes";
+import { initBackdrop, setBackdropOptions, notifyBackdropThemeChange } from "./core/backdrop";
+import { createStatusBar } from "./core/statusbar";
+import { openSearch, isSearchOpen, setSearchHooks } from "./ui/search";
 import { openVeilClock } from "./tools/veilclock";
 import { openVeilWave } from "./tools/veilwave";
 import { openVeilTop } from "./tools/veiltop";
-import { loadImageFile, convertImageToLogo, convertImageToPng } from "./logo";
-import { handleTabShortcut, setTabActions } from "./tabs";
-import { toggleHelp, isHelpOpen, setHelpOnClose } from "./help";
+import { openVeilMatrix } from "./tools/veilmatrix";
+import {
+  isStickersOpen,
+  openStickers,
+  setStickerHooks,
+  setStickersOnClose,
+} from "./ui/stickers";
+import { loadImageFile, convertImageToLogo, convertImageToPng } from "./core/logo";
+import { handleTabShortcut, setTabActions } from "./core/tabs";
+import { toggleHelp, isHelpOpen, setHelpOnClose } from "./ui/help";
 import {
   togglePalette,
   isPaletteOpen,
   setPaletteCommands,
   setPaletteOnClose,
   setPaletteOnCancel,
-} from "./palette";
-import { openShellPicker as showShellPicker, isShellPickerOpen } from "./shell-picker";
+} from "./ui/palette";
+import { openShellPicker as showShellPicker, isShellPickerOpen } from "./ui/shell-picker";
 import {
   loadSettings,
   applySettings,
@@ -50,9 +58,10 @@ import {
   setFastfetchSyncCallback,
   setFastfetchActions,
   setCustomLogoActions,
+  setStickerGalleryCallback,
   VeilfetchSettings,
   FastfetchSettings,
-} from "./settings";
+} from "./ui/settings";
 
 function applyThemeByName(name: string): void {
   const nextTheme = getTheme(name);
@@ -204,6 +213,10 @@ function updateStatusBar(): void {
 const activeTools = new Map<string, () => void>();
 
 function launchToolInPane(pane: Pane, tool: string): void {
+  if (tool === "stickers") {
+    openStickers();
+    return;
+  }
   activeTools.get(pane.id)?.();
   const onClose = () => {
     activeTools.delete(pane.id);
@@ -215,16 +228,11 @@ function launchToolInPane(pane: Pane, tool: string): void {
     activeTools.set(pane.id, openVeilWave(pane.container, () => loadSettings().motion, onClose));
   } else if (tool === "veiltop") {
     activeTools.set(pane.id, openVeilTop(pane.container, onClose));
+  } else if (tool === "veilmatrix") {
+    activeTools.set(pane.id, openVeilMatrix(pane.container, () => loadSettings().motion, onClose));
   } else {
     pane.term.write(`\r\n\x1b[31m[veil] unknown launcher target: ${tool}\x1b[0m\r\n`);
   }
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return [180, 190, 254];
-  const n = parseInt(m[1], 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
 function syncVeilfetchConfig(vf: VeilfetchSettings): void {
@@ -357,7 +365,14 @@ function getActivePane(): Pane | null {
 }
 
 function focusActive(): void {
-  getActivePane()?.term.focus();
+  const pane = getActivePane();
+  if (!pane) return;
+  const toolOverlay = pane.container.querySelector<HTMLElement>(".veil-tool-overlay");
+  if (toolOverlay) {
+    toolOverlay.focus();
+  } else {
+    pane.term.focus();
+  }
 }
 
 function fitAndResizePane(pane: Pane): void {
@@ -406,7 +421,12 @@ setTabActions({
     if (tabs[index]) switchToTab(tabs[index]);
   },
   pickerOpen: () =>
-    isShellPickerOpen() || isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen(),
+    isShellPickerOpen() ||
+    isHelpOpen() ||
+    isPaletteOpen() ||
+    isSettingsOpen() ||
+    isSearchOpen() ||
+    isStickersOpen(),
 });
 let paletteSavedTheme: string | null = null;
 
@@ -436,6 +456,8 @@ function applyLayoutPreset(mode: "single" | "row" | "column"): void {
 
 setHelpOnClose(() => focusActive());
 setSettingsOnClose(() => focusActive());
+setStickersOnClose(() => focusActive());
+setStickerGalleryCallback(() => openStickers());
 setPaletteOnClose(() => {
   paletteSavedTheme = null;
   focusActive();
@@ -489,9 +511,11 @@ setPaletteCommands(() => {
     { id: "win.minimize", title: "Minimize", hint: "Ctrl+Shift+M", run: () => { try { invoke("win_minimize"); } catch (err) { console.error(err); } } },
     { id: "win.quit", title: "Quit Veil", hint: "Ctrl+Shift+Q", run: () => { try { invoke("win_close"); } catch (err) { console.error(err); } } },
     { id: "tool.veilfetch", title: "veilfetch (System Info)", hint: "tool", run: () => { const p = getActivePane(); if (p?.ptyId) invoke("pty_write", { id: p.ptyId, data: "veilfetch\r" }).catch(console.error); } },
+    { id: "tool.stickers", title: "Veilfetch: Sticker Gallery", hint: "tool", run: () => openStickers() },
     { id: "tool.veilclock", title: "veilclock (Clock / Timer / Stopwatch)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilclock"); } },
     { id: "tool.veilwave", title: "veilwave (Audio Visualizer)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilwave"); } },
     { id: "tool.veiltop", title: "veiltop (System Monitor)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veiltop"); } },
+    { id: "tool.veilmatrix", title: "veilmatrix (Digital Rain)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilmatrix"); } },
     { id: "search.scrollback", title: "Search scrollback", hint: "Ctrl+Shift+H", run: () => openSearch() },
     { id: "help.show", title: "Show help", hint: "F1", run: () => toggleHelp() },
     { id: "settings.open", title: "Open settings", hint: "Ctrl+,", run: () => toggleSettings() },
@@ -753,7 +777,11 @@ function changeFontSize(delta: number | "reset"): void {
   } else {
     size = Math.min(32, Math.max(8, current + delta));
   }
-  localStorage.setItem("veil:fontSize", String(size));
+  try {
+    localStorage.setItem("veil:fontSize", String(size));
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
   tabs.forEach((tab) => {
     tab.panes.forEach((pane) => {
       pane.term.options.fontSize = size;
@@ -866,11 +894,14 @@ window.addEventListener(
       return;
     }
     if (isShellPickerOpen()) return; // While picker is open, keys go to the picker.
+    const otherModalOpen =
+      isPaletteOpen() || isSearchOpen() || isStickersOpen() || isShellPickerOpen();
     if (
       event.code === "F1" &&
       event.type === "keydown" &&
       !event.repeat &&
-      !isSettingsOpen()
+      !isSettingsOpen() &&
+      !otherModalOpen
     ) {
       event.preventDefault();
       toggleHelp();
@@ -883,13 +914,15 @@ window.addEventListener(
       !event.metaKey &&
       event.code === "Comma" &&
       event.type === "keydown" &&
-      !event.repeat
+      !event.repeat &&
+      !isHelpOpen() &&
+      !otherModalOpen
     ) {
       event.preventDefault();
       toggleSettings();
       return;
     }
-    if (isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen()) return;
+    if (isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen() || isStickersOpen()) return;
     if (!isAppShortcut(event)) return;
     event.preventDefault();
     if (event.ctrlKey && !event.altKey && !event.metaKey && event.type === "keydown") {
@@ -1005,6 +1038,8 @@ function splitActivePane(direction: "row" | "column"): void {
         focusActive();
       });
     });
+  } else {
+    disposePane(newPane);
   }
 }
 // --- Alt + right-drag: resize window (south-east corner by default) ---
@@ -1177,6 +1212,40 @@ document.fonts.ready.then(async () => {
       hasSaved: async () =>
         (await invoke<boolean>("has_custom_logo_png")) ||
         (await invoke<string | null>("get_custom_logo_path")) !== null,
+    });
+    setStickerHooks({
+      onCustomUpload: async (file) => {
+        const img = await loadImageFile(file);
+        const art = convertImageToLogo(img, {
+          width: 28,
+          style: "ascii",
+          removeBg: true,
+          brightness: 0,
+          contrast: 0,
+          invert: false,
+        });
+        await invoke("save_custom_logo", { ansi: art.ansi });
+        const pngRes = await convertImageToPng(img, {
+          width: 28,
+          cropX: 50,
+          cropY: 50,
+          rounded: true,
+        });
+        invalidateCachedLogoUrl();
+        await invoke("save_custom_logo_png", { bytes: Array.from(pngRes.pngBytes) });
+        return { ansi: art.ansi };
+      },
+      onCustomClear: async () => {
+        invalidateCachedLogoUrl();
+        await invoke("clear_custom_logo_png");
+        await invoke("clear_custom_logo");
+      },
+      onPreviewFetch: () => {
+        const p = getActivePane();
+        if (p?.ptyId) {
+          invoke("pty_write", { id: p.ptyId, data: "veilfetch\r" }).catch(console.error);
+        }
+      },
     });
     setVeilfetchSyncCallback(syncVeilfetchConfig);
     setFastfetchSyncCallback((ff) => {

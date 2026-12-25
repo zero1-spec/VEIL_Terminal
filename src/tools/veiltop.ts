@@ -1,4 +1,4 @@
-import { invoke } from "../tauri-bridge";
+import { invoke } from "../core/tauri-bridge";
 
 interface ProcInfo {
   pid: number;
@@ -234,20 +234,28 @@ export function openVeilTop(
   });
 
   const onKey = (e: KeyboardEvent) => {
+    if (e.type !== "keydown") return;
     if (document.activeElement === filterInput) return;
+    if (
+      e.code === "F1" ||
+      (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "Comma") ||
+      (e.ctrlKey && e.shiftKey && e.code === "KeyP")
+    ) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
 
     if (pendingKill) {
       const k = e.key.toLowerCase();
-      if (k === "y" || e.code === "Enter") {
+      if ((k === "y" || e.code === "Enter") && !e.repeat) {
         const pid = pendingKill.pid;
         pendingKill = null;
         confirmBar.style.display = "none";
         invoke("sysmon_kill", { pid })
           .then(() => refresh())
           .catch(console.error);
-      } else if (k === "n" || e.code === "Escape") {
+      } else if ((k === "n" || e.code === "Escape") && !e.repeat) {
         pendingKill = null;
         confirmBar.style.display = "none";
       }
@@ -255,7 +263,7 @@ export function openVeilTop(
     }
 
     const k = e.key.toLowerCase();
-    if (k === "q" || e.code === "Escape") {
+    if ((k === "q" || e.code === "Escape") && !e.repeat) {
       cleanup();
       return;
     }

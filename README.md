@@ -25,7 +25,7 @@ A fast, frameless, keyboard-driven tiling terminal for Windows 10 & 11 — with 
 
 Veil brings the clean, keyboard-first feel of a Linux tiling window manager and tmux status line to Windows 10 and 11—without needing WSL just to get a sharp workspace. Every window action runs from the keyboard, split panes stay crisp with 1 px borders, and built-in tools like `veilfetch`, `veiltop`, `veilwave`, and `veilclock` work straight from your shell.
 
-In standard browsers (outside Tauri), Veil automatically routes IPC through `src/tauri-bridge.ts` into a sandboxed interactive shell (`src/web-shell.ts`) and simulated monitors (`src/web-sim.ts`) so the full UI runs in a web preview with zero native dependencies.
+In standard browsers (outside Tauri), Veil automatically routes IPC through `src/core/tauri-bridge.ts` into a sandboxed interactive shell (`src/core/web-shell.ts`) and simulated monitors (`src/core/web-sim.ts`) so the full UI runs in a web preview with zero native dependencies.
 
 ## Features
 
@@ -35,7 +35,7 @@ In standard browsers (outside Tauri), Veil automatically routes IPC through `src
 | 🧩 **Tiling splits & tabs** | Horizontal/vertical splits (`6px` gap, `1px` active/dim borders, `68%` inactive dimming), layout presets via Command Palette, and clickable tab pills |
 | 📊 **tmux status bar** | Bottom powerline bar showing active shell, scrollable tabs, current folder (`OSC 7`), last exit code & duration (`OSC 133`), and clock (responsive below `560px`) |
 | 🎨 **6 themes & live overrides** | Catppuccin Mocha, Everforest, Nord, Tokyo Night, Gruvbox, and Rose Pine, custom accent color override, window opacity slider, swatch preview in Settings, and live highlight-to-preview in the Command Palette |
-| 🛠️ **Built-in CLI & TUI tools** | `veilfetch`, `veiltop`, `veilwave`, `veilclock`, plus optional `neofetch`/`fastfetch`/`htop`/`cava`/`peaclock` aliases |
+| 🛠️ **Built-in CLI & TUI tools** | `veilfetch` (+ original **Sticker Gallery**), `veiltop`, `veilwave`, `veilclock`, `veilmatrix`, plus optional `neofetch`/`fastfetch`/`htop`/`cava`/`peaclock`/`matrix` aliases |
 | ⚡ **Search, palette & help** | Command palette (`Ctrl+Shift+P`), debounced scrollback search (`Ctrl+Shift+H`), shell picker (`Ctrl+Shift+S`), and shortcut overlay (`F1`) — all mobile-friendly with dialog ARIA attributes |
 | 🌌 **Ink backdrop** | 30 fps canvas aurora + film grain over an opaque theme base, paused when unfocused or hidden |
 
@@ -58,11 +58,11 @@ Because the installers are currently unsigned, Windows SmartScreen may show *"Wi
 
 ## Web Preview mode
 
-When running in a browser (`src/tauri-bridge.ts` detects that `__TAURI_INTERNALS__` is absent), Veil launches an interactive sandbox shell with:
+When running in a browser (`src/core/tauri-bridge.ts` detects that `__TAURI_INTERNALS__` is absent), Veil launches an interactive sandbox shell with:
 
-- **Tab autocomplete** for commands, theme names, `man`/`help` topics, `open` targets, and virtual filesystem paths (prints candidates when ambiguous).
-- **Persistent state** stored in `localStorage` (`veil:webVfs`, `veil:webHistory`, `veil:webCwd`, `veil:theme`, `veil:customAccent`, `veil:opacity`, `veil:fontSize`, `veil:settings`). Quota failures are surfaced cleanly without silently corrupting state.
-- **Built-in simulated tools:** `veilwave` renders a live 96-band animated spectrum (pauses when tab is hidden), `veiltop` displays oscillating CPU/memory/process telemetry with kill support, and `veilclock` renders pixel digits with cached DOM updates.
+- **Tab autocomplete** for commands, theme names, `man`/`help` topics, `open` targets, `veilfetch --sticker`, and virtual filesystem paths (prints candidates when ambiguous).
+- **Persistent state** stored in `localStorage` (`veil:webVfs`, `veil:webHistory`, `veil:webCwd`, `veil:theme`, `veil:customAccent`, `veil:opacity`, `veil:fontSize`, `veil:settings`, `veil:stickerId`, `veil:stickerCustomDataUrl`). Quota failures are surfaced cleanly without silently corrupting state.
+- **Built-in simulated tools:** `veilwave` renders a live 96-band animated spectrum, `veilmatrix` renders interactive digital rain, `veiltop` displays oscillating CPU/memory/process telemetry with kill support, and `veilclock` renders pixel digits with cached DOM updates.
 
 ### Web shell commands
 
@@ -70,7 +70,7 @@ When running in a browser (`src/tauri-bridge.ts` detects that `__TAURI_INTERNALS
 |---|---|
 | **Navigation & files** | `ls [path]` / `dir`, `cd [path]`, `pwd`, `cat <file>` / `type`, `mkdir <dir>`, `touch <file>`, `write <file> <text>`, `rm <path>`, `echo <text> [> file \| >> file]`, `reset-fs` |
 | **System & docs** | `theme [name\|next]`, `whoami`, `hostname`, `uname [-a]`, `ver`, `date`, `history [-c]`, `man <cmd>`, `help [cmd]` |
-| **Tools** | `veilfetch`, `fastfetch` / `neofetch`, `veilclock` / `peaclock`, `veilwave` / `cava`, `veiltop` / `htop`, `open <veilclock\|veilwave\|veiltop\|veilfetch>` |
+| **Tools** | `veilfetch [--sticker]`, `stickers`, `fastfetch` / `neofetch`, `veilclock` / `peaclock`, `veilwave` / `cava`, `veiltop` / `htop`, `veilmatrix` / `matrix`, `open <veilclock\|veilwave\|veiltop\|veilmatrix\|stickers\|veilfetch>` |
 | **Session & editing** | `clear` / `cls`, `exit`, `Tab` complete, `↑`/`↓` history, `←`/`→`/`Home`/`End` cursor, `Ctrl+C` cancel line, `Ctrl+L` clear, `Ctrl+U` clear before cursor |
 
 ## Tauri vs Web compatibility
@@ -82,13 +82,14 @@ When running in a browser (`src/tauri-bridge.ts` detects that `__TAURI_INTERNALS
 | `veilwave` | Live WASAPI loopback FFT (`cpal` + `rustfft`) | Simulated 96-band animated spectrum |
 | `veilfetch` / `fastfetch` | Native Rust binary + managed `%LOCALAPPDATA%\Veil\` configs | Themed ANSI renderer + `localStorage` config stubs |
 | Window controls | Native frameless drag/resize, minimize, maximize, close | Safe no-ops (`F11` uses browser Fullscreen API) |
-| UI, themes, splits, tabs, search, palette, settings, `veilclock` | Full support | Full support |
+| UI, themes, splits, tabs, search, palette, settings, `veilclock`, `veilmatrix`, Sticker Gallery | Full support | Full support |
 
 ## Built-in tools
 
 | Tool | Description | Keys |
 |---|---|---|
-| `veilfetch` | System summary with themed logo | `veilfetch` / `fastfetch` |
+| `veilfetch` | System summary with themed logo or custom sticker | `veilfetch`, `veilfetch --sticker`, `stickers`, `fastfetch` |
+| `veilmatrix` | Interactive digital rain canvas overlay | `q`/`Esc` quit, `c` color, `m` charset, `↑`/`↓` speed, `←`/`→` density & trail, `b` glow, `Space` pause |
 | `veiltop` | System & process monitor (CPU, MEM, SWP, uptime) | `q`/`Esc` quit, `↑`/`↓` select, `/` filter, `c`/`m`/`p`/`n` sort, `F9`/`k` kill (confirm) |
 | `veilwave` | Audio spectrum visualizer (32–96 bands) | `q`/`Esc` quit, `↑`/`↓` sensitivity, `←`/`→` bar count, `c` colour style |
 | `veilclock` | Pixel-digit clock, timer, and stopwatch | `q`/`Esc` quit, `m` mode, `Space` start/pause, `r` reset, `s` seconds, `h` 12/24h, `↑`/`↓` timer min |
@@ -164,27 +165,35 @@ npm run tauri build  # Build Windows NSIS/MSI installers
 
 ```text
 src/
-├─ main.ts              # App entry, tab/pane lifecycle, shortcuts, layout presets
-├─ tauri-bridge.ts      # Tauri IPC / Web Preview router
-├─ web-shell.ts         # Browser shell, VFS, Tab completion, persistence
-├─ web-sim.ts           # Simulated veilwave audio & veiltop system monitor
-├─ shell-picker.ts      # Standalone shell picker dialog
-├─ tabs.ts              # Tab shortcut handler (zero imports)
-├─ pane.ts              # xterm.js pane lifecycle, clipboard, OSC 133/7/777
-├─ layout.ts            # Recursive binary split layout tree & drag dividers
-├─ statusbar.ts         # Responsive tmux/powerline bottom status bar
-├─ backdrop.ts          # 30 fps canvas aurora + film grain
-├─ search.ts            # Debounced scrollback search overlay
-├─ settings.ts          # Look (swatches/accent/opacity), Terminal, Tools, System info
-├─ logo.ts              # Canvas PNG crop/encode & ASCII art fallback
-├─ palette.ts           # Command palette with live preview & cancel revert
-├─ help.ts              # Responsive shortcut help dialog
-├─ themes.ts            # 6 themes + persisted custom accent override
-├─ styles.css           # Layout, transparent xterm rules, status bar, tool overlays
-├─ tools/               # veilclock.ts, veilwave.ts, veiltop.ts
-├─ themes/              # catppuccin, everforest, nord, tokyo-night, gruvbox, rose-pine
-└─ assets/fonts/        # Bundled JetBrains Mono woff2 + OFL.txt
-src-tauri/              # Rust backend (Tauri 2, edition 2024)
+├─ main.ts                 # App entry, tab/pane lifecycle, shortcuts, layout presets
+├─ styles.css              # Layout, transparent xterm rules, status bar, tool & modal styles
+├─ vite-env.d.ts           # Vite client type definitions
+├─ core/
+│  ├─ tauri-bridge.ts      # Tauri IPC / Web Preview router
+│  ├─ web-shell.ts         # Browser shell, VFS, Tab completion, persistence
+│  ├─ web-sim.ts           # Simulated veilwave audio & veiltop system monitor
+│  ├─ layout.ts            # Recursive binary split layout tree & drag dividers
+│  ├─ pane.ts              # xterm.js pane lifecycle, clipboard, OSC 133/7/777
+│  ├─ themes.ts            # 6 themes, custom accent override, shared hexToRgb
+│  ├─ logo.ts              # Canvas PNG crop/encode & ASCII art fallback
+│  ├─ backdrop.ts          # 30 fps canvas aurora + film grain
+│  ├─ statusbar.ts         # Responsive tmux/powerline bottom status bar
+│  └─ tabs.ts              # Tab shortcut handler (zero imports)
+├─ ui/
+│  ├─ palette.ts           # Command palette with live preview & cancel revert
+│  ├─ settings.ts          # Look (swatches/accent/opacity), Terminal, Tools, System info
+│  ├─ help.ts              # Responsive shortcut help dialog
+│  ├─ shell-picker.ts      # Standalone shell picker dialog
+│  ├─ search.ts            # Debounced scrollback search overlay
+│  └─ stickers.ts          # Original copyright-safe veilfetch Sticker Gallery
+├─ tools/
+│  ├─ veilclock.ts         # Pixel-digit clock, timer & stopwatch
+│  ├─ veilwave.ts          # Audio spectrum visualizer
+│  ├─ veiltop.ts           # Interactive system & process monitor
+│  └─ veilmatrix.ts        # Interactive digital rain canvas overlay
+├─ themes/                 # catppuccin, everforest, nord, tokyo-night, gruvbox, rose-pine
+└─ assets/fonts/           # Bundled JetBrains Mono woff2 + OFL.txt
+src-tauri/                 # Rust backend (Tauri 2, edition 2024)
 ```
 
 ## Credits & License

@@ -1,9 +1,9 @@
-import catppuccin from "./themes/catppuccin.json";
-import everforest from "./themes/everforest.json";
-import nord from "./themes/nord.json";
-import tokyoNight from "./themes/tokyo-night.json";
-import gruvbox from "./themes/gruvbox.json";
-import rosePine from "./themes/rose-pine.json";
+import catppuccin from "../themes/catppuccin.json";
+import everforest from "../themes/everforest.json";
+import nord from "../themes/nord.json";
+import tokyoNight from "../themes/tokyo-night.json";
+import gruvbox from "../themes/gruvbox.json";
+import rosePine from "../themes/rose-pine.json";
 
 export interface Theme {
   name: string;
@@ -43,6 +43,16 @@ let customAccent: string | null = null;
 
 function isHexColor(v: string | null | undefined): v is string {
   return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v.trim());
+}
+
+export function hexToRgb(
+  hex: string | null | undefined,
+  fallback: [number, number, number] = [180, 190, 254]
+): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex ?? "").trim());
+  if (!m) return fallback;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
 export function getCustomAccent(): string | null {
