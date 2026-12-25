@@ -57,13 +57,14 @@ export function openVeilClock(
   overlay.appendChild(footer);
   container.appendChild(overlay);
 
-  let lastGlyphText = "";
-  let closed = false;
+  let lastText = "";
+  let lastDate = "";
+  let lastHeader = "";
 
   const renderGlyphs = (text: string) => {
-    if (text === lastGlyphText) return;
-    lastGlyphText = text;
-    digitsEl.replaceChildren();
+    if (text === lastText) return;
+    lastText = text;
+    const frag = document.createDocumentFragment();
     for (const ch of text) {
       const pattern = DIGITS[ch];
       if (!pattern) continue;
@@ -76,13 +77,14 @@ export function openVeilClock(
           glyph.appendChild(cell);
         }
       }
-      digitsEl.appendChild(glyph);
+      frag.appendChild(glyph);
     }
+    digitsEl.replaceChildren(frag);
   };
 
   const render = () => {
     const now = performance.now();
-    const dt = now - lastTick;
+    const dt = Math.max(0, now - lastTick);
     lastTick = now;
 
     if (running) {
@@ -96,8 +98,13 @@ export function openVeilClock(
 
     const modeLabel = mode.toUpperCase();
     const fmtLabel = mode === "clock" ? (use24h ? "24H" : "12H") : running ? "RUNNING" : "PAUSED";
-    header.textContent = `veilclock  ·  ${modeLabel}  ·  ${fmtLabel}`;
+    const nextHeader = `veilclock  ·  ${modeLabel}  ·  ${fmtLabel}`;
+    if (nextHeader !== lastHeader) {
+      lastHeader = nextHeader;
+      header.textContent = nextHeader;
+    }
 
+    let nextDate = "";
     if (mode === "clock") {
       const d = new Date();
       let h = d.getHours();
@@ -110,7 +117,7 @@ export function openVeilClock(
       const mm = String(d.getMinutes()).padStart(2, "0");
       const ss = String(d.getSeconds()).padStart(2, "0");
       renderGlyphs(showSeconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`);
-      dateEl.textContent =
+      nextDate =
         d.toLocaleDateString(undefined, {
           weekday: "long",
           year: "numeric",
@@ -122,14 +129,19 @@ export function openVeilClock(
       const mm = String(Math.floor(totalSec / 60)).padStart(2, "0");
       const ss = String(totalSec % 60).padStart(2, "0");
       renderGlyphs(`${mm}:${ss}`);
-      dateEl.textContent = timerRemainingMs === 0 ? "Time's up!" : "Countdown timer";
+      nextDate = timerRemainingMs === 0 ? "Time's up!" : "Countdown timer";
     } else {
       const totalSec = Math.floor(swElapsedMs / 1000);
       const mm = String(Math.floor(totalSec / 60)).padStart(2, "0");
       const ss = String(totalSec % 60).padStart(2, "0");
       const tenths = Math.floor((swElapsedMs % 1000) / 100);
       renderGlyphs(`${mm}:${ss}`);
-      dateEl.textContent = `.${tenths}s`;
+      nextDate = `.${tenths}s`;
+    }
+
+    if (nextDate !== lastDate) {
+      lastDate = nextDate;
+      dateEl.textContent = nextDate;
     }
   };
 
@@ -137,8 +149,6 @@ export function openVeilClock(
   const interval = window.setInterval(render, 100);
 
   const cleanup = () => {
-    if (closed) return;
-    closed = true;
     window.clearInterval(interval);
     overlay.removeEventListener("keydown", onKey);
     overlay.remove();
@@ -146,28 +156,20 @@ export function openVeilClock(
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.type !== "keydown") return;
-    if (
-      e.code === "F1" ||
-      (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "Comma") ||
-      (e.ctrlKey && e.shiftKey && e.code === "KeyP")
-    ) {
-      return;
-    }
     e.preventDefault();
     e.stopPropagation();
     const k = e.key.toLowerCase();
-    if ((k === "q" || e.code === "Escape") && !e.repeat) {
+    if (k === "q" || e.code === "Escape") {
       cleanup();
       return;
     }
-    if (k === "m" && !e.repeat) {
+    if (k === "m") {
       running = false;
       mode = mode === "clock" ? "timer" : mode === "timer" ? "stopwatch" : "clock";
       render();
       return;
     }
-    if (e.code === "Space" && !e.repeat) {
+    if (e.code === "Space") {
       if (mode !== "clock") {
         running = !running;
         lastTick = performance.now();
@@ -175,19 +177,19 @@ export function openVeilClock(
       }
       return;
     }
-    if (k === "r" && !e.repeat) {
+    if (k === "r") {
       running = false;
       if (mode === "timer") timerRemainingMs = 5 * 60 * 1000;
       if (mode === "stopwatch") swElapsedMs = 0;
       render();
       return;
     }
-    if (k === "s" && !e.repeat) {
+    if (k === "s") {
       showSeconds = !showSeconds;
       render();
       return;
     }
-    if (k === "h" && !e.repeat) {
+    if (k === "h") {
       use24h = !use24h;
       render();
       return;

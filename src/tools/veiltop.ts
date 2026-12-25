@@ -1,4 +1,4 @@
-import { invoke } from "../core/tauri-bridge";
+import { invoke } from "../tauri-shim";
 
 interface ProcInfo {
   pid: number;
@@ -109,7 +109,7 @@ export function openVeilTop(
     return row;
   };
 
-  const render = () => {
+  const render = (scrollToSelection = false) => {
     if (!lastSnap) return;
     header.textContent = `veiltop  ·  uptime ${fmtUptime(lastSnap.uptime)}  ·  tasks ${lastSnap.processes.length}  ·  sort ${sortKey.toUpperCase()}`;
 
@@ -151,9 +151,9 @@ export function openVeilTop(
     table.className = "vtop-table";
     const thead = document.createElement("thead");
     const headRow = document.createElement("tr");
-    for (const col of ["PID", "USER", "CPU%", "MEM", "NAME"]) {
+    for (const label of ["PID", "USER", "CPU%", "MEM", "NAME"]) {
       const th = document.createElement("th");
-      th.textContent = col;
+      th.textContent = label;
       headRow.appendChild(th);
     }
     thead.appendChild(headRow);
@@ -163,41 +163,33 @@ export function openVeilTop(
     visibleProcs.forEach((p, idx) => {
       const tr = document.createElement("tr");
       if (idx === selectedIdx) tr.className = "selected";
-      const cells = [
-        String(p.pid),
-        p.user || "-",
-        p.cpu.toFixed(1),
-        fmtBytes(p.mem),
-        p.name,
-      ];
-      for (const value of cells) {
+      const vals = [String(p.pid), p.user || "-", p.cpu.toFixed(1), fmtBytes(p.mem), p.name];
+      for (const v of vals) {
         const td = document.createElement("td");
-        td.textContent = value;
+        td.textContent = v;
         tr.appendChild(td);
       }
       tr.addEventListener("click", () => {
         selectedIdx = idx;
-        render();
+        render(false);
       });
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
     tableWrap.replaceChildren(table);
-    const selRow = tbody.children[selectedIdx] as HTMLElement | undefined;
-    selRow?.scrollIntoView({ block: "nearest" });
+    if (scrollToSelection) {
+      const selRow = tbody.children[selectedIdx] as HTMLElement | undefined;
+      selRow?.scrollIntoView({ block: "nearest" });
+    }
   };
 
-  let refreshing = false;
   const refresh = async () => {
-    if (closed || refreshing || document.hidden) return;
-    refreshing = true;
+    if (closed) return;
     try {
       lastSnap = await invoke<SysmonSnapshot>("sysmon_snapshot");
       if (!closed) render();
     } catch (err) {
       header.textContent = `veiltop  ·  error: ${err}`;
-    } finally {
-      refreshing = false;
     }
   };
 
@@ -234,28 +226,25 @@ export function openVeilTop(
   });
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.type !== "keydown") return;
     if (document.activeElement === filterInput) return;
-    if (
-      e.code === "F1" ||
-      (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "Comma") ||
-      (e.ctrlKey && e.shiftKey && e.code === "KeyP")
-    ) {
-      return;
-    }
     e.preventDefault();
     e.stopPropagation();
 
     if (pendingKill) {
       const k = e.key.toLowerCase();
-      if ((k === "y" || e.code === "Enter") && !e.repeat) {
+      if (k === "y" || e.code === "Enter") {
         const pid = pendingKill.pid;
         pendingKill = null;
         confirmBar.style.display = "none";
         invoke("sysmon_kill", { pid })
           .then(() => refresh())
-          .catch(console.error);
-      } else if ((k === "n" || e.code === "Escape") && !e.repeat) {
+          .catch((err) => {
+            if (!closed) {
+              confirmBar.style.display = "block";
+              confirmBar.textContent = `Kill failed for PID ${pid}: ${err}`;
+            }
+          });
+      } else if (k === "n" || e.code === "Escape") {
         pendingKill = null;
         confirmBar.style.display = "none";
       }
@@ -263,18 +252,18 @@ export function openVeilTop(
     }
 
     const k = e.key.toLowerCase();
-    if ((k === "q" || e.code === "Escape") && !e.repeat) {
+    if (k === "q" || e.code === "Escape") {
       cleanup();
       return;
     }
     if (e.code === "ArrowDown") {
       if (visibleProcs.length > 0) {
         selectedIdx = Math.min(visibleProcs.length - 1, selectedIdx + 1);
-        render();
+        render(true);
       }
     } else if (e.code === "ArrowUp") {
       selectedIdx = Math.max(0, selectedIdx - 1);
-      render();
+      render(true);
     } else if (e.key === "/") {
       filterBar.style.display = "flex";
       filterInput.focus();

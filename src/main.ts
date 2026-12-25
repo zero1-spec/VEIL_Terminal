@@ -1,6 +1,7 @@
-import { invoke, listen, Event, getCurrentWindow } from "./core/tauri-bridge";
+import { invoke, listen, getCurrentWindow, type Event } from "./tauri-shim";
 import "@xterm/xterm/css/xterm.css";
-import { createPane, openPane, disposePane, setPaneHooks, Pane } from "./core/pane";
+import { parseHexRgb } from "./color";
+import { createPane, openPane, disposePane, setPaneHooks, Pane } from "./pane";
 import {
   createLeafTab,
   setActivePane,
@@ -8,63 +9,20 @@ import {
   splitPane,
   getNeighbourPane,
   closePane,
-} from "./core/layout";
-import {
-  initTheme,
-  cycleTheme,
-  applyTheme,
-  buildXtermTheme,
-  getCurrentTheme,
-  getTheme,
-  getCustomAccent,
-  setCustomAccent,
-  hexToRgb,
-  THEME_ORDER,
-} from "./core/themes";
-import { initBackdrop, setBackdropOptions, notifyBackdropThemeChange } from "./core/backdrop";
-import { createStatusBar } from "./core/statusbar";
-import { openSearch, isSearchOpen, setSearchHooks } from "./ui/search";
+} from "./layout";
+import { initTheme, cycleTheme, applyTheme, buildXtermTheme, getCurrentTheme, getTheme, THEME_ORDER } from "./themes";
+import { initBackdrop, setBackdropOptions, notifyBackdropThemeChange } from "./backdrop";
+import { createStatusBar } from "./statusbar";
+import { openSearch, isSearchOpen, setSearchHooks } from "./search";
 import { openVeilClock } from "./tools/veilclock";
 import { openVeilWave } from "./tools/veilwave";
 import { openVeilTop } from "./tools/veiltop";
-import { openVeilMatrix } from "./tools/veilmatrix";
-import { openVeilCat, consumeCatPayload } from "./tools/veilcat";
-import { openVeilDiff, consumeDiffPayload } from "./tools/veildiff";
-import {
-  loadVeilConfig,
-  saveVeilConfig,
-  resetVeilConfig,
-  parseVeilConf,
-  serializeVeilConf,
-  applyVeilConfigVars,
-  downloadVeilConf,
-  VeilConfig,
-} from "./core/config";
-import {
-  openConfigEditor,
-  isConfigEditorOpen,
-  setConfigEditorCallbacks,
-} from "./ui/config-editor";
-import {
-  isStickersOpen,
-  openStickers,
-  setStickerHooks,
-  setStickersOnClose,
-} from "./ui/stickers";
-import { loadImageFile, convertImageToLogo, convertImageToPng } from "./core/logo";
-import { handleTabShortcut, setTabActions } from "./core/tabs";
-import { toggleHelp, isHelpOpen, setHelpOnClose } from "./ui/help";
-import {
-  togglePalette,
-  isPaletteOpen,
-  setPaletteCommands,
-  setPaletteOnClose,
-  setPaletteOnCancel,
-} from "./ui/palette";
-import { openShellPicker as showShellPicker, isShellPickerOpen } from "./ui/shell-picker";
+import { loadImageFile, convertImageToLogo, convertImageToPng } from "./logo";
+import { handleTabShortcut, setTabActions } from "./tabs";
+import { toggleHelp, isHelpOpen, setHelpOnClose } from "./help";
+import { togglePalette, isPaletteOpen, setPaletteCommands, setPaletteOnClose } from "./palette";
 import {
   loadSettings,
-  saveSettings,
   applySettings,
   toggleSettings,
   isSettingsOpen,
@@ -76,17 +34,13 @@ import {
   setFastfetchSyncCallback,
   setFastfetchActions,
   setCustomLogoActions,
-  setStickerGalleryCallback,
-  setConfigActionsCallback,
-  setOpacityCallback,
   VeilfetchSettings,
   FastfetchSettings,
-} from "./ui/settings";
+} from "./settings";
 
-function applyThemeByName(name: string, syncConf = true): void {
-  const nextTheme = getTheme(name);
-  if (!nextTheme) return;
+function applyThemeByName(name: string): void {
   applyTheme(name);
+  const nextTheme = getTheme(name)!;
   tabs.forEach((tab) => {
     tab.panes.forEach((pane) => {
       pane.term.options.theme = buildXtermTheme(nextTheme);
@@ -95,35 +49,6 @@ function applyThemeByName(name: string, syncConf = true): void {
   getCurrentWindow().setBackgroundColor(nextTheme.bg).catch(console.error);
   notifyBackdropThemeChange();
   syncVeilfetchConfig(loadSettings().veilfetch);
-  if (syncConf) {
-    const cfg = loadVeilConfig();
-    if (cfg.theme !== name) saveVeilConfig({ ...cfg, theme: name });
-  }
-}
-
-function applyVeilConfig(cfg: VeilConfig): void {
-  applyVeilConfigVars(cfg);
-  if (app && app.style.opacity) app.style.opacity = "";
-  setCustomAccent(cfg.accent === "none" ? null : cfg.accent);
-  applyThemeByName(cfg.theme, false);
-  const s = loadSettings();
-  if (s.cursorStyle !== cfg.cursor_style || s.cursorBlink !== cfg.cursor_blink) {
-    saveSettings({ ...s, cursorStyle: cfg.cursor_style, cursorBlink: cfg.cursor_blink });
-  }
-  tabs.forEach((tab) => {
-    tab.panes.forEach((pane) => {
-      pane.term.options.fontFamily = cfg.font_family;
-      pane.term.options.fontSize = cfg.font_size;
-      pane.term.options.cursorStyle = cfg.cursor_style;
-      pane.term.options.cursorBlink = cfg.cursor_blink;
-    });
-  });
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      tabs.forEach((tab) => tab.panes.forEach(fitAndResizePane));
-      focusActive();
-    });
-  });
 }
 
 function applyNextTheme(): void {
@@ -148,23 +73,85 @@ function createTabWithShell(shell: ShellInfo): void {
   }).catch((e) => showFatal(String(e)));
 }
 
-function openShellPicker(): void {
-  showShellPicker(shells, {
-    onSelect: async (shell, replaceActive) => {
+function openShellPicker() {
+  if (shellPicker) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "shell-picker-backdrop";
+  Object.assign(backdrop.style, {
+    position: "fixed",
+    top: "0", left: "0", right: "0", bottom: "0",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: "100",
+    background: "color-mix(in srgb, var(--bg) 50%, transparent)",
+  });
+  backdrop.addEventListener("click", (ev) => {
+    if (ev.target === backdrop) closeShellPicker();
+  });
+
+  const list = document.createElement("div");
+  list.className = "shell-picker";
+  Object.assign(list.style, {
+    position: "relative",
+    minWidth: "260px",
+    maxHeight: "400px",
+    overflowY: "auto",
+    padding: "12px",
+    border: `1px solid var(--accent)`,
+    borderRadius: "12px",
+    background: "color-mix(in srgb, var(--bg) 85%, transparent)",
+    color: "var(--fg)",
+    fontFamily: '"JetBrains Mono", monospace',
+    fontSize: "13px",
+    zIndex: "101",
+  });
+
+  const title = document.createElement("div");
+  title.textContent = "Select shell";
+  Object.assign(title.style, {
+    marginBottom: "10px",
+    fontWeight: "bold",
+    color: "var(--accent)",
+  });
+  list.appendChild(title);
+
+  shells.forEach((shell, idx) => {
+    const item = document.createElement("div");
+    item.className = `shell-item${idx === 0 ? " selected" : ""}`;
+    item.dataset.shellId = shell.id;
+    item.textContent = `${idx + 1}. ${shell.name}`;
+    Object.assign(item.style, {
+      padding: "8px 10px",
+      marginBottom: "6px",
+      borderRadius: "6px",
+      cursor: "pointer",
+    });
+    item.addEventListener("mouseenter", () => {
+      list.querySelectorAll<HTMLElement>(".shell-item").forEach((el) => el.classList.remove("selected"));
+      item.classList.add("selected");
+    });
+    item.addEventListener("click", async (clickEvent) => {
+      clickEvent.stopPropagation();
       try {
-        if (replaceActive) {
+        if (clickEvent.shiftKey) {
           replaceActivePaneShell(shell.id);
         } else {
           const tab = await createTab(shell);
-          if (!tab) return;
-          setActivePane(tab, tab.activePaneId!);
+          if (tab) setActivePane(tab, tab.activePaneId!);
         }
       } catch (err) {
         showFatal(String(err));
+      } finally {
+        closeShellPicker();
       }
-    },
-    onClose: () => focusActive(),
+    });
+    list.appendChild(item);
   });
+
+  backdrop.appendChild(list);
+  document.body.appendChild(backdrop);
+  shellPicker = backdrop;
 }
 
 function moveFocus(direction: "left" | "right" | "up" | "down"): void {
@@ -172,7 +159,15 @@ function moveFocus(direction: "left" | "right" | "up" | "down"): void {
   const neighbour = getNeighbourPane(activeTab, direction);
   if (neighbour) {
     setActivePane(activeTab, neighbour.id);
+    updateStatusBar();
   }
+}
+
+function closeShellPicker() {
+  if (!shellPicker) return;
+  shellPicker.remove();
+  shellPicker = null;
+  focusActive();
 }
 
 // Hot reload would leave old window listeners alive (every shortcut runs twice). Reload fully instead.
@@ -214,7 +209,6 @@ if (!app) {
 // Restore saved theme (or default Catppuccin) before creating the terminal
 // so CSS variables are ready when xterm reads them.
 initTheme();
-applyVeilConfigVars(loadVeilConfig());
 
 // Block the browser right-click context menu everywhere.
 document.addEventListener("contextmenu", (e) => e.preventDefault(), { capture: true });
@@ -233,7 +227,7 @@ app.appendChild(statusBar.el);
 let cmdStartTime: number | null = null;
 let lastCmdDuration: string | null = null;
 let lastExitCode: number | null = null;
-let currentFolder = "~";
+const paneFolders = new Map<string, string>();
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -243,9 +237,10 @@ function formatDuration(ms: number): string {
 function updateStatusBar(): void {
   const activePane = getActivePane();
   const shellName = activePane?.shellId ?? shells[0]?.id ?? "shell";
+  const folder = (activePane && paneFolders.get(activePane.id)) ?? "~";
   statusBar.render({
     shellName,
-    folder: currentFolder,
+    folder,
     lastExitCode,
     lastDuration: lastCmdDuration,
     tabs: tabs.map((t, idx) => {
@@ -263,14 +258,6 @@ function updateStatusBar(): void {
 const activeTools = new Map<string, () => void>();
 
 function launchToolInPane(pane: Pane, tool: string): void {
-  if (tool === "stickers") {
-    openStickers();
-    return;
-  }
-  if (tool === "config-editor") {
-    openConfigEditor();
-    return;
-  }
   activeTools.get(pane.id)?.();
   const onClose = () => {
     activeTools.delete(pane.id);
@@ -282,12 +269,6 @@ function launchToolInPane(pane: Pane, tool: string): void {
     activeTools.set(pane.id, openVeilWave(pane.container, () => loadSettings().motion, onClose));
   } else if (tool === "veiltop") {
     activeTools.set(pane.id, openVeilTop(pane.container, onClose));
-  } else if (tool === "veilmatrix") {
-    activeTools.set(pane.id, openVeilMatrix(pane.container, () => loadSettings().motion, onClose));
-  } else if (tool === "veilcat") {
-    activeTools.set(pane.id, openVeilCat(pane.container, consumeCatPayload(), onClose));
-  } else if (tool === "veildiff") {
-    activeTools.set(pane.id, openVeilDiff(pane.container, consumeDiffPayload(), onClose));
   } else {
     pane.term.write(`\r\n\x1b[31m[veil] unknown launcher target: ${tool}\x1b[0m\r\n`);
   }
@@ -306,10 +287,10 @@ function syncVeilfetchConfig(vf: VeilfetchSettings): void {
     theme: t
       ? {
           name: t.name,
-          accent: hexToRgb(t.accent),
-          ping: hexToRgb(t.ping),
-          fg: hexToRgb(t.fg),
-          dim: hexToRgb(t.dim),
+          accent: parseHexRgb(t.accent),
+          ping: parseHexRgb(t.ping),
+          fg: parseHexRgb(t.fg),
+          dim: parseHexRgb(t.dim),
         }
       : {},
     font: `JetBrains Mono ${Number.isFinite(fontSize) ? fontSize : 14}pt`,
@@ -384,20 +365,14 @@ setPaneHooks({
     }
     updateStatusBar();
   },
-  onCwdChange: (_pane, cwd) => {
+  onCwdChange: (pane, cwd) => {
     const clean = cwd.replace(/[\\/]+$/, "");
     const base = clean.split(/[\\/]/).pop() || clean || "~";
-    currentFolder = base;
+    paneFolders.set(pane.id, base);
     updateStatusBar();
   },
   onLaunchTool: (pane, tool) => {
     launchToolInPane(pane, tool);
-  },
-  onThemeChange: (themeName) => {
-    if (THEME_ORDER.includes(themeName)) applyThemeByName(themeName);
-  },
-  onConfigSync: () => {
-    applyVeilConfig(loadVeilConfig());
   },
   getLogoUrl: getCachedLogoUrl,
 });
@@ -408,9 +383,6 @@ let activeTab: Tab | null = null;
 let creatingTab = false;
 const closingTabs = new WeakSet<Tab>();
 
-// Map ptyId -> pane for exit handling.
-const ptyIdToPane = new Map<string, Pane>();
-
 interface ShellInfo {
   id: string;
   name: string;
@@ -420,36 +392,15 @@ interface ShellInfo {
 
 let shells: ShellInfo[] = [];
 
+let shellPicker: HTMLElement | null = null;
+
 function getActivePane(): Pane | null {
   if (!activeTab || !activeTab.activePaneId) return null;
   return activeTab.panes.get(activeTab.activePaneId) ?? null;
 }
 
 function focusActive(): void {
-  const pane = getActivePane();
-  if (!pane) return;
-  const toolOverlay = pane.container.querySelector<HTMLElement>(".veil-tool-overlay");
-  if (toolOverlay) {
-    toolOverlay.focus();
-  } else {
-    pane.term.focus();
-  }
-}
-
-function fitAndResizePane(pane: Pane): void {
-  pane.fit();
-  if (pane.ptyId !== null) {
-    invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
-  }
-}
-
-function disposePaneResources(pane: Pane): void {
-  activeTools.get(pane.id)?.();
-  activeTools.delete(pane.id);
-  if (pane.ptyId !== null) {
-    ptyIdToPane.delete(pane.ptyId);
-  }
-  disposePane(pane);
+  getActivePane()?.term.focus();
 }
 
 function switchToTab(tab: Tab): void {
@@ -460,9 +411,14 @@ function switchToTab(tab: Tab): void {
   updateTabBar();
   requestAnimationFrame(() => {
     const pane = getActivePane();
-    if (pane) fitAndResizePane(pane);
-    focusActive();
-  });
+    if (pane) {
+      pane.fit();
+      if (pane.ptyId !== null) {
+        invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
+      }
+    }
+      focusActive();
+    });
 }
 
 // Single source of truth: tabs.ts calls back into these.
@@ -482,107 +438,16 @@ setTabActions({
     if (tabs[index]) switchToTab(tabs[index]);
   },
   pickerOpen: () =>
-    isShellPickerOpen() ||
-    isHelpOpen() ||
-    isPaletteOpen() ||
-    isSettingsOpen() ||
-    isSearchOpen() ||
-    isStickersOpen() ||
-    isConfigEditorOpen(),
+    shellPicker !== null || isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen(),
 });
-let paletteSavedTheme: string | null = null;
-
-function collapseToSinglePane(tab: Tab): void {
-  const keepId = tab.activePaneId;
-  if (!keepId || tab.panes.size <= 1) return;
-  const toClose = Array.from(tab.panes.keys()).filter((id) => id !== keepId);
-  for (const id of toClose) {
-    closePaneById(tab, id);
-  }
-  setActivePane(tab, keepId);
-}
-
-function applyLayoutPreset(mode: "single" | "row" | "column"): void {
-  if (!activeTab) return;
-  if (mode === "single") {
-    collapseToSinglePane(activeTab);
-    return;
-  }
-  if (activeTab.panes.size > 1) {
-    collapseToSinglePane(activeTab);
-    requestAnimationFrame(() => splitActivePane(mode));
-    return;
-  }
-  splitActivePane(mode);
-}
-
 setHelpOnClose(() => focusActive());
+setPaletteOnClose(() => focusActive());
 setSettingsOnClose(() => focusActive());
-setStickersOnClose(() => focusActive());
-setStickerGalleryCallback(() => openStickers());
-
-const applyConfText = (text: string) => {
-  const res = parseVeilConf(text);
-  if (res.errors.length > 0) return { ok: false, errors: res.errors };
-  saveVeilConfig(res.config);
-  applyVeilConfig(res.config);
-  return { ok: true, errors: [], normalized: serializeVeilConf(res.config) };
-};
-
-setConfigEditorCallbacks({
-  getText: () => serializeVeilConf(loadVeilConfig()),
-  applyText: applyConfText,
-  resetDefaults: () => {
-    const cfg = resetVeilConfig();
-    applyVeilConfig(cfg);
-    return serializeVeilConf(cfg);
-  },
-  exportFile: () => downloadVeilConf(loadVeilConfig()),
-  onClose: () => focusActive(),
-});
-
-setConfigActionsCallback({
-  openEditor: () => openConfigEditor(),
-  exportConf: () => downloadVeilConf(loadVeilConfig()),
-  importConf: (text) => {
-    const res = applyConfText(text);
-    return { ok: res.ok, errors: res.errors };
-  },
-});
-
-setOpacityCallback((pct) => {
-  const cfg = loadVeilConfig();
-  if (cfg.opacity !== pct) saveVeilConfig({ ...cfg, opacity: pct });
-});
-setPaletteOnClose(() => {
-  paletteSavedTheme = null;
-  focusActive();
-});
-setPaletteOnCancel(() => {
-  if (paletteSavedTheme && paletteSavedTheme !== getCurrentTheme()) {
-    applyThemeByName(paletteSavedTheme);
-  }
-  paletteSavedTheme = null;
-});
 setPaletteCommands(() => {
-  paletteSavedTheme = getCurrentTheme();
   const shellCmds = shells.map((shell) => ({
     id: `shell.new.${shell.id}`,
     title: `New tab: ${shell.name}`,
     run: () => createTabWithShell(shell),
-  }));
-  const themeCmds = THEME_ORDER.map((name) => ({
-    id: `theme.set.${name}`,
-    title: `Theme: ${name}`,
-    hint: name === getCurrentTheme() ? "active" : "preview",
-    keepsPreview: true,
-    onHighlight: () => {
-      if (getCurrentTheme() !== name) applyThemeByName(name);
-    },
-    run: () => {
-      paletteSavedTheme = null;
-      applyThemeByName(name);
-    },
   }));
   return [
     { id: "tab.new", title: "New tab", hint: "Ctrl+Shift+T", run: () => { createTab().catch((e) => showFatal(String(e))) } },
@@ -592,30 +457,19 @@ setPaletteCommands(() => {
     { id: "tab.prev", title: "Previous tab", hint: "Ctrl+PageUp", run: () => { stepTab(-1); } },
     { id: "pane.splitRight", title: "Split right", hint: "Ctrl+Shift+D", run: () => splitActivePane("row") },
     { id: "pane.splitDown", title: "Split down", hint: "Ctrl+Shift+E", run: () => splitActivePane("column") },
-    { id: "layout.single", title: "Layout: Single pane", hint: "preset", run: () => applyLayoutPreset("single") },
-    { id: "layout.row", title: "Layout: Side-by-side split", hint: "preset", run: () => applyLayoutPreset("row") },
-    { id: "layout.column", title: "Layout: Stacked split", hint: "preset", run: () => applyLayoutPreset("column") },
-    { id: "layout.reset", title: "Reset layout", hint: "single pane", run: () => applyLayoutPreset("single") },
     { id: "shell.picker", title: "Change shell...", hint: "Ctrl+Shift+S", run: () => { try { openShellPicker(); } catch (err) { console.error(err); } } },
-    { id: "theme.next", title: "Next theme", hint: "Ctrl+Shift+Y", keepsPreview: true, run: () => applyNextTheme() },
-    ...themeCmds,
+    { id: "theme.next", title: "Next theme", hint: "Ctrl+Shift+Y", run: () => applyNextTheme() },
     { id: "font.bigger", title: "Increase font size", hint: "Ctrl+=", run: () => changeFontSize(1) },
     { id: "font.smaller", title: "Decrease font size", hint: "Ctrl+-", run: () => changeFontSize(-1) },
     { id: "font.reset", title: "Reset font size", hint: "Ctrl+0", run: () => changeFontSize("reset") },
-    { id: "win.maximize", title: "Toggle maximize", hint: "Ctrl+Shift+F", run: () => { try { invoke("win_toggle_maximize"); } catch (err) { console.error(err); } } },
-    { id: "win.fullscreen", title: "Toggle fullscreen", hint: "F11", run: () => { try { invoke("win_fullscreen"); } catch (err) { console.error(err); } } },
-    { id: "win.minimize", title: "Minimize", hint: "Ctrl+Shift+M", run: () => { try { invoke("win_minimize"); } catch (err) { console.error(err); } } },
-    { id: "win.quit", title: "Quit Veil", hint: "Ctrl+Shift+Q", run: () => { try { invoke("win_close"); } catch (err) { console.error(err); } } },
+    { id: "win.maximize", title: "Toggle maximize", hint: "Ctrl+Shift+F", run: () => { invoke("win_toggle_maximize").catch(console.error); } },
+    { id: "win.fullscreen", title: "Toggle fullscreen", hint: "F11", run: () => { invoke("win_fullscreen").catch(console.error); } },
+    { id: "win.minimize", title: "Minimize", hint: "Ctrl+Shift+M", run: () => { invoke("win_minimize").catch(console.error); } },
+    { id: "win.quit", title: "Quit Veil", hint: "Ctrl+Shift+Q", run: () => { invoke("win_close").catch(console.error); } },
     { id: "tool.veilfetch", title: "veilfetch (System Info)", hint: "tool", run: () => { const p = getActivePane(); if (p?.ptyId) invoke("pty_write", { id: p.ptyId, data: "veilfetch\r" }).catch(console.error); } },
-    { id: "tool.stickers", title: "Veilfetch: Sticker Gallery", hint: "tool", run: () => openStickers() },
     { id: "tool.veilclock", title: "veilclock (Clock / Timer / Stopwatch)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilclock"); } },
     { id: "tool.veilwave", title: "veilwave (Audio Visualizer)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilwave"); } },
     { id: "tool.veiltop", title: "veiltop (System Monitor)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veiltop"); } },
-    { id: "tool.veilmatrix", title: "veilmatrix (Digital Rain)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilmatrix"); } },
-    { id: "tool.veilcat", title: "veilcat (Image Viewer)", hint: "icat", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilcat"); } },
-    { id: "tool.veildiff", title: "veildiff (Diff Viewer)", hint: "diff", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veildiff"); } },
-    { id: "config.edit", title: "Edit veil.conf", hint: "config", run: () => openConfigEditor() },
-    { id: "config.export", title: "Export veil.conf", hint: "download", run: () => downloadVeilConf(loadVeilConfig()) },
     { id: "search.scrollback", title: "Search scrollback", hint: "Ctrl+Shift+H", run: () => openSearch() },
     { id: "help.show", title: "Show help", hint: "F1", run: () => toggleHelp() },
     { id: "settings.open", title: "Open settings", hint: "Ctrl+,", run: () => toggleSettings() },
@@ -659,17 +513,17 @@ async function spawnShellInPane(
     }),
     listen(`pty-exit-${id}`, (_event: Event<unknown>) => {
       pane.ptyId = null;
-      ptyIdToPane.delete(id);
       handlePaneExit(pane);
     }),
   ]);
-  pane.unlisten.push(unlistenOut, unlistenExit, () => {
+  const clearStartupTimer = () => {
+    startupFetchPending = false;
     if (startupSettleTimer !== null) {
       window.clearTimeout(startupSettleTimer);
       startupSettleTimer = null;
     }
-    startupFetchPending = false;
-  });
+  };
+  pane.unlisten.push(unlistenOut, unlistenExit, clearStartupTimer);
 
   // Now spawn with the pre-assigned id.
   try {
@@ -683,7 +537,6 @@ async function spawnShellInPane(
       useVeilFastfetch: settingsNow.fastfetch.useVeilConfig,
     });
     pane.ptyId = id;
-    ptyIdToPane.set(id, pane);
 
     // Forward keystrokes to the shell (dispose any prior listener first).
     pane.onDataDispose?.dispose();
@@ -716,12 +569,19 @@ function closePaneById(tab: Tab, paneId: string): void {
   if (!pane) return;
   const result = closePane(tab, paneId);
   if (result === "tab-closed") return;
-  disposePaneResources(pane);
+  activeTools.get(pane.id)?.();
+  paneFolders.delete(pane.id);
+  disposePane(pane);
   setActivePane(tab, tab.activePaneId!);
   const tabRef = tab;
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      tabRef.panes.forEach(fitAndResizePane);
+      tabRef.panes.forEach((p) => {
+        p.fit();
+        if (p.ptyId !== null) {
+          invoke("pty_resize", { id: p.ptyId, cols: p.term.cols, rows: p.term.rows }).catch(console.error);
+        }
+      });
       focusActive();
     });
   });
@@ -765,7 +625,9 @@ async function createTab(shellOverride?: ShellInfo): Promise<Tab | null> {
 
     if (defaultShell) {
       pane.shellId = defaultShell.id;
-      spawnShellInPane(pane, defaultShell.program, defaultShell.args, true);
+      void spawnShellInPane(pane, defaultShell.program, defaultShell.args, true).catch((err) => {
+        console.error("failed to spawn shell:", err);
+      });
     }
 
     // (i) term.focus()
@@ -813,7 +675,11 @@ async function closeTab(tabId: string): Promise<void> {
 
   if (tabs.length === 0) {
     // No tabs left: kill pty and close the window.
-    tab.panes.forEach(disposePaneResources);
+    tab.panes.forEach((pane) => {
+      activeTools.get(pane.id)?.();
+      paneFolders.delete(pane.id);
+      disposePane(pane);
+    });
     tab.container.remove();
     invoke("win_close").catch(console.error);
     activeTab = null;
@@ -822,7 +688,11 @@ async function closeTab(tabId: string): Promise<void> {
   }
 
   // Otherwise: dispose pane (kills pty, cleans tool/listeners, removes container).
-  tab.panes.forEach(disposePaneResources);
+  tab.panes.forEach((pane) => {
+    activeTools.get(pane.id)?.();
+    paneFolders.delete(pane.id);
+    disposePane(pane);
+  });
   tab.container.remove();
 
   // Activate the neighbour tab (index min(i, length-1)).
@@ -836,7 +706,10 @@ async function closeTab(tabId: string): Promise<void> {
   requestAnimationFrame(() => {
     const pane = nextTab.panes.get(nextTab.activePaneId!);
     if (pane) {
-      fitAndResizePane(pane);
+      pane.fit();
+      if (pane.ptyId !== null) {
+        invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
+      }
       focusActive();
     }
   });
@@ -859,13 +732,15 @@ function replaceActivePaneShell(shellId: string): void {
   pane.unlisten = [];
   if (pane.ptyId !== null) {
     invoke("pty_kill", { id: pane.ptyId }).catch(console.error);
-    ptyIdToPane.delete(pane.ptyId);
     pane.ptyId = null;
   }
 
   pane.term.clear();
-  spawnShellInPane(pane, shell.program, shell.args);
   pane.shellId = shell.id;
+  updateStatusBar();
+  void spawnShellInPane(pane, shell.program, shell.args).catch((err) => {
+    console.error("failed to replace shell:", err);
+  });
 }
 
 function changeFontSize(delta: number | "reset"): void {
@@ -877,13 +752,7 @@ function changeFontSize(delta: number | "reset"): void {
   } else {
     size = Math.min(32, Math.max(8, current + delta));
   }
-  try {
-    localStorage.setItem("veil:fontSize", String(size));
-  } catch {
-    // Ignore storage quota or private-mode errors.
-  }
-  const cfg = loadVeilConfig();
-  if (cfg.font_size !== size) saveVeilConfig({ ...cfg, font_size: size });
+  localStorage.setItem("veil:fontSize", String(size));
   tabs.forEach((tab) => {
     tab.panes.forEach((pane) => {
       pane.term.options.fontSize = size;
@@ -891,7 +760,14 @@ function changeFontSize(delta: number | "reset"): void {
   });
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      tabs.forEach((tab) => tab.panes.forEach(fitAndResizePane));
+      tabs.forEach((tab) => {
+        tab.panes.forEach((pane) => {
+          pane.fit();
+          if (pane.ptyId !== null) {
+            invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
+          }
+        });
+      });
       focusActive();
     });
   });
@@ -899,25 +775,25 @@ function changeFontSize(delta: number | "reset"): void {
 
 // --- Keyboard shortcuts (captured before xterm sends them to the shell) ---
 function isAppShortcut(event: KeyboardEvent): boolean {
-  if (event.key === "F11") return true;
+  if (event.code === "F11") return true;
   if (event.code === "F1") return true;
-    if (event.ctrlKey && event.shiftKey && !event.altKey) {
-      switch (event.key.toLowerCase()) {
-        case "q":
-        case "m":
-        case "f":
-        case "y":
-        case "s":
-        case "d":
-        case "e":
-        case "p":
-        case "h":
-          return true;
-      }
+  if (event.ctrlKey && event.shiftKey && !event.altKey) {
+    switch (event.code) {
+      case "KeyQ":
+      case "KeyM":
+      case "KeyF":
+      case "KeyY":
+      case "KeyS":
+      case "KeyD":
+      case "KeyE":
+      case "KeyP":
+      case "KeyH":
+        return true;
     }
+  }
   // Ctrl+Alt+Arrow: pane focus movement.
   if (event.ctrlKey && event.altKey) {
-    switch (event.key) {
+    switch (event.code) {
       case "ArrowLeft":
       case "ArrowRight":
       case "ArrowUp":
@@ -995,19 +871,12 @@ window.addEventListener(
       event.preventDefault();
       return;
     }
-    if (isShellPickerOpen()) return; // While picker is open, keys go to the picker.
-    const otherModalOpen =
-      isPaletteOpen() ||
-      isSearchOpen() ||
-      isStickersOpen() ||
-      isConfigEditorOpen() ||
-      isShellPickerOpen();
+    if (shellPicker) return; // While picker is open, keys go to the picker.
     if (
       event.code === "F1" &&
       event.type === "keydown" &&
       !event.repeat &&
-      !isSettingsOpen() &&
-      !otherModalOpen
+      !isSettingsOpen()
     ) {
       event.preventDefault();
       toggleHelp();
@@ -1020,25 +889,17 @@ window.addEventListener(
       !event.metaKey &&
       event.code === "Comma" &&
       event.type === "keydown" &&
-      !event.repeat &&
-      !isHelpOpen() &&
-      !otherModalOpen
+      !event.repeat
     ) {
       event.preventDefault();
       toggleSettings();
       return;
     }
-    if (
-      isHelpOpen() ||
-      isPaletteOpen() ||
-      isSettingsOpen() ||
-      isSearchOpen() ||
-      isStickersOpen() ||
-      isConfigEditorOpen()
-    ) return;
+    if (isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen()) return;
     if (!isAppShortcut(event)) return;
     event.preventDefault();
-    if (event.ctrlKey && !event.altKey && !event.metaKey && event.type === "keydown") {
+    if (event.type !== "keydown" || event.repeat) return;
+    if (event.ctrlKey && !event.altKey && !event.metaKey) {
       if (event.code === "Equal" || event.code === "NumpadAdd") {
         changeFontSize(1);
         return;
@@ -1051,73 +912,56 @@ window.addEventListener(
         changeFontSize("reset");
         return;
       }
-      if (event.code === "KeyP" && !event.repeat) {
+      if (event.code === "KeyP" && event.shiftKey) {
         togglePalette();
         return;
       }
     }
-    if (event.repeat) return;
-    if (event.key === "F11") {
+    if (event.code === "F11") {
       try { await invoke("win_fullscreen"); } catch (err) { console.error(err); }
       return;
     }
     if (event.ctrlKey && event.shiftKey && !event.altKey) {
-      switch (event.key.toLowerCase()) {
-        case "q":
+      switch (event.code) {
+        case "KeyQ":
           try { await invoke("win_close"); } catch (err) { console.error(err); }
           return;
-        case "m":
+        case "KeyM":
           try { await invoke("win_minimize"); } catch (err) { console.error(err); }
           return;
-        case "f":
+        case "KeyF":
           try { await invoke("win_toggle_maximize"); } catch (err) { console.error(err); }
           return;
-        case "y":
-          try {
-            applyNextTheme();
-          } catch (err) {
-            console.error(err);
-          }
+        case "KeyY":
+          applyNextTheme();
           return;
-        case "s":
-          try {
-            openShellPicker();
-          } catch (err) {
-            console.error(err);
-          }
+        case "KeyS":
+          openShellPicker();
           return;
-        case "d":
-          try {
-            splitActivePane("row");
-          } catch (err) {
-            console.error(err);
-          }
+        case "KeyD":
+          splitActivePane("row");
           return;
-        case "e":
-          try {
-            splitActivePane("column");
-          } catch (err) {
-            console.error(err);
-          }
+        case "KeyE":
+          splitActivePane("column");
           return;
-        case "h":
+        case "KeyH":
           openSearch();
           return;
       }
     }
     if (event.ctrlKey && event.altKey) {
-      switch (event.key) {
+      switch (event.code) {
         case "ArrowLeft":
-          try { moveFocus("left"); } catch (err) { console.error(err); }
+          moveFocus("left");
           return;
         case "ArrowRight":
-          try { moveFocus("right"); } catch (err) { console.error(err); }
+          moveFocus("right");
           return;
         case "ArrowUp":
-          try { moveFocus("up"); } catch (err) { console.error(err); }
+          moveFocus("up");
           return;
         case "ArrowDown":
-          try { moveFocus("down"); } catch (err) { console.error(err); }
+          moveFocus("down");
           return;
       }
     }
@@ -1139,22 +983,99 @@ function splitActivePane(direction: "row" | "column"): void {
 
   if (splitPane(activeTab, pane.id, direction, newPane)) {
     if (shell) {
-      spawnShellInPane(newPane, shell.program, shell.args);
       newPane.shellId = shell.id;
+      void spawnShellInPane(newPane, shell.program, shell.args).catch((err) => {
+        console.error("failed to spawn split shell:", err);
+      });
     }
     setActivePane(activeTab, newPane.id);
     // Refit every pane of this tab after the layout changed, and tell each PTY its new size.
     const tabRef = activeTab;
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        tabRef.panes.forEach(fitAndResizePane);
-        focusActive();
-      });
+        tabRef.panes.forEach((p) => {
+          p.fit();
+          if (p.ptyId !== null) {
+            invoke("pty_resize", { id: p.ptyId, cols: p.term.cols, rows: p.term.rows }).catch(console.error);
+          }
+        });
+      focusActive();
     });
-  } else {
-    disposePane(newPane);
-  }
+  });
 }
+}
+
+// Shell picker keyboard handling.
+window.addEventListener(
+  "keydown",
+  async (event) => {
+    if (!shellPicker) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type !== "keydown") return;
+    if (event.key === "Escape") {
+      if (!event.repeat) closeShellPicker();
+      return;
+    }
+    if (event.key === "Enter" && !event.repeat) {
+      const selected = shellPicker.querySelector<HTMLElement>(".shell-item.selected");
+      const shellId = selected?.dataset.shellId;
+      if (shellId) {
+        try {
+          if (event.shiftKey) {
+            replaceActivePaneShell(shellId);
+          } else {
+            const shell = shells.find((s) => s.id === shellId);
+            const tab = await createTab(shell);
+            if (tab) setActivePane(tab, tab.activePaneId!);
+          }
+        } catch (err) {
+          showFatal(String(err));
+        } finally {
+          closeShellPicker();
+        }
+      }
+      return;
+    }
+    // Number keys 1-9 select directly.
+    if (!event.repeat && event.key >= "1" && event.key <= "9") {
+      const idx = parseInt(event.key, 10) - 1;
+      const shell = shells[idx];
+      if (shell) {
+        try {
+          if (event.shiftKey) {
+            replaceActivePaneShell(shell.id);
+          } else {
+            const tab = await createTab(shell);
+            if (tab) setActivePane(tab, tab.activePaneId!);
+          }
+        } catch (err) {
+          showFatal(String(err));
+        } finally {
+          closeShellPicker();
+        }
+      }
+      return;
+    }
+    // Arrow keys move selection.
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const items = shellPicker.querySelectorAll<HTMLElement>(".shell-item");
+      if (items.length === 0) return;
+      const current = Array.from(items).findIndex((el) => el.classList.contains("selected"));
+      const base = current === -1 ? 0 : current;
+      const next =
+        event.key === "ArrowDown"
+          ? (base + 1) % items.length
+          : (base - 1 + items.length) % items.length;
+      items[base]?.classList.remove("selected");
+      items[next]?.classList.add("selected");
+      items[next]?.scrollIntoView({ block: "nearest" });
+    }
+  },
+  true
+);
+
+// Shell picker keyboard handling.
 // --- Alt + right-drag: resize window (south-east corner by default) ---
   host!.addEventListener("mousedown", (event) => {
   if (!event.altKey) return;
@@ -1208,14 +1129,8 @@ const RESIZE_HANDLES: [string, Record<string, string>][] = [
   ["south-east", { bottom: "0", right: "0", width: HANDLE, height: HANDLE, cursor: "nwse-resize" }],
   ["south-west", { bottom: "0", left: "0", width: HANDLE, height: HANDLE, cursor: "nesw-resize" }],
 ];
-
 for (const [direction, css] of RESIZE_HANDLES) {
-  addResizeHandle(direction, {
-    position: "absolute",
-    zIndex: "10",
-    background: "transparent",
-    ...css,
-  });
+  addResizeHandle(direction, css);
 }
 
 // Fit after fonts are ready so cell size is measured correctly, then spawn.
@@ -1257,10 +1172,6 @@ document.fonts.ready.then(async () => {
           p.term.options.cursorBlink = blink;
         });
       });
-      const cfg = loadVeilConfig();
-      if (cfg.cursor_style !== style || cfg.cursor_blink !== blink) {
-        saveVeilConfig({ ...cfg, cursor_style: style, cursor_blink: blink });
-      }
     });
     let lastLoadedImg: HTMLImageElement | null = null;
     let lastPreviewUrl: string | null = null;
@@ -1330,40 +1241,6 @@ document.fonts.ready.then(async () => {
         (await invoke<boolean>("has_custom_logo_png")) ||
         (await invoke<string | null>("get_custom_logo_path")) !== null,
     });
-    setStickerHooks({
-      onCustomUpload: async (file) => {
-        const img = await loadImageFile(file);
-        const art = convertImageToLogo(img, {
-          width: 28,
-          style: "ascii",
-          removeBg: true,
-          brightness: 0,
-          contrast: 0,
-          invert: false,
-        });
-        await invoke("save_custom_logo", { ansi: art.ansi });
-        const pngRes = await convertImageToPng(img, {
-          width: 28,
-          cropX: 50,
-          cropY: 50,
-          rounded: true,
-        });
-        invalidateCachedLogoUrl();
-        await invoke("save_custom_logo_png", { bytes: Array.from(pngRes.pngBytes) });
-        return { ansi: art.ansi };
-      },
-      onCustomClear: async () => {
-        invalidateCachedLogoUrl();
-        await invoke("clear_custom_logo_png");
-        await invoke("clear_custom_logo");
-      },
-      onPreviewFetch: () => {
-        const p = getActivePane();
-        if (p?.ptyId) {
-          invoke("pty_write", { id: p.ptyId, data: "veilfetch\r" }).catch(console.error);
-        }
-      },
-    });
     setVeilfetchSyncCallback(syncVeilfetchConfig);
     setFastfetchSyncCallback((ff) => {
       void syncFastfetchConfig(ff);
@@ -1383,27 +1260,6 @@ document.fonts.ready.then(async () => {
       list: () => THEME_ORDER,
       get: getCurrentTheme,
       set: (name) => applyThemeByName(name),
-      getAccent: getCustomAccent,
-      setAccent: (hex) => {
-        setCustomAccent(hex);
-        const cur = getTheme(getCurrentTheme());
-        if (cur) {
-          tabs.forEach((t) => {
-            t.panes.forEach((p) => {
-              p.term.options.theme = buildXtermTheme(cur);
-            });
-          });
-        }
-        notifyBackdropThemeChange();
-        syncVeilfetchConfig(loadSettings().veilfetch);
-        const cfg = loadVeilConfig();
-        const nextAcc = hex ? hex.toLowerCase() : "none";
-        if (cfg.accent !== nextAcc) saveVeilConfig({ ...cfg, accent: nextAcc });
-      },
-      getSwatches: (name) => {
-        const t = getTheme(name);
-        return t ? [t.bg, t.fg, t.accent, t.ping, t.down, t.up] : [];
-      },
     });
 
     initBackdrop(saved.atmosphere, saved.motion);

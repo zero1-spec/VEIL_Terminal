@@ -10,12 +10,19 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  // 2. bind to 0.0.0.0:3000 for AI Studio web preview
+  // 2. serve on port 3000 for AI Studio preview
   server: {
     port: 3000,
-    strictPort: false,
+    strictPort: true,
     host: host || "0.0.0.0",
     allowedHosts: true,
+    hmr: host
+      ? {
+          protocol: "ws",
+          host,
+          port: 1421,
+        }
+      : undefined,
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
       ignored: ["**/src-tauri/**"],

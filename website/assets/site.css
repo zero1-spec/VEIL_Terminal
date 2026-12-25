@@ -1,0 +1,251 @@
+/* Veil site layer: motion, effects and the live theme switcher, on top of the kit.
+   Everything here rests under prefers-reduced-motion (see the end of the file). */
+
+/* theme colours animate when the switcher changes them */
+@property --p-bg      { syntax: "<color>"; inherits: true; initial-value: #1e1e2e; }
+@property --p-surface { syntax: "<color>"; inherits: true; initial-value: #181825; }
+@property --p-ink     { syntax: "<color>"; inherits: true; initial-value: #cdd6f4; }
+@property --p-muted   { syntax: "<color>"; inherits: true; initial-value: #a6adc8; }
+@property --p-accent  { syntax: "<color>"; inherits: true; initial-value: #89b4fa; }
+@property --p-action  { syntax: "<color>"; inherits: true; initial-value: #89b4fa; }
+@property --vx-ping   { syntax: "<color>"; inherits: true; initial-value: #cba6f7; }
+@property --vx-glow   { syntax: "<color>"; inherits: true; initial-value: #f5c2e7; }
+@property --vx-ang    { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+
+:root {
+  --vx-ping: #cba6f7; --vx-glow: #f5c2e7;
+  --vx-ease: cubic-bezier(.2, .7, .2, 1);
+  /* the lit grounds turn dark, so lit frames read as Veil panels, not sand */
+  --ground-bg: var(--p-surface); --ground-surface: var(--p-bg); --ground-ink: var(--p-ink);
+  --ground-muted: var(--p-muted); --ground-accent: var(--p-accent);
+  transition: --p-bg .7s ease, --p-surface .7s ease, --p-ink .7s ease, --p-muted .7s ease,
+              --p-accent .7s ease, --p-action .7s ease, --vx-ping .7s ease, --vx-glow .7s ease;
+}
+html[data-ground] { --ground-bg: var(--p-surface); --ground-surface: var(--p-bg); --ground-ink: var(--p-ink); --ground-muted: var(--p-muted); --ground-accent: var(--p-accent); }
+::selection { background: color-mix(in srgb, var(--p-accent) 40%, transparent); }
+
+/* ------------------------------------------------------------------ sections grow with content
+   The kit fixes every section at one or two screens; on a short laptop screen (846px) the content ran
+   into the next section. Here a section is at least its screens and grows past them instead. */
+@media (min-width: 640px) {
+  main > :is(section, .section):not(.hero), footer.closing {
+    height: auto; min-height: calc(var(--h, 1) * 100vh); min-height: calc(var(--h, 1) * 100svh);
+    display: flex; flex-direction: column;
+  }
+  main > :is(section, .section):not(.hero) > :is(.wrap, .container), footer.closing > .wrap { flex: 1 0 auto; height: auto; min-height: 0; }
+  main > :is(section, .section).g2 > :is(.wrap, .container) { grid-template-rows: 1fr 1fr; }
+}
+
+/* ------------------------------------------------------------------ scroll progress */
+.vx-progress { position: fixed; inset: 0 0 auto 0; height: 2px; z-index: 1000; pointer-events: none;
+  background: linear-gradient(90deg, var(--p-accent), var(--vx-ping)); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); }
+
+/* ------------------------------------------------------------------ hero */
+main > .hero.vx-hero { height: auto; min-height: 100svh; padding-bottom: var(--s-8); overflow: hidden; isolation: isolate; }
+.vx-hero > .wrap { display: block; }
+.vx-aurora { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); mask-image: linear-gradient(to bottom, #000 55%, transparent); }
+.vx-gridlines { position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .55;
+  background-image: linear-gradient(color-mix(in srgb, var(--p-ink) 7%, transparent) 1px, transparent 1px),
+                    linear-gradient(90deg, color-mix(in srgb, var(--p-ink) 7%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px; animation: vx-grid 24s linear infinite;
+  -webkit-mask-image: radial-gradient(ellipse 70% 55% at 50% 28%, #000 20%, transparent 75%);
+  mask-image: radial-gradient(ellipse 70% 55% at 50% 28%, #000 20%, transparent 75%); }
+.vx-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .06; mix-blend-mode: overlay; background-image: var(--vx-grain, none); }
+@keyframes vx-grid { to { background-position: 64px 64px, 64px 64px; } }
+
+.vx-hero__c { display: grid; justify-items: center; text-align: center; gap: var(--s-4); max-width: 940px; margin-inline: auto; }
+.vx-h1 { max-width: 15ch; margin: 0; }
+.vx-hero .hero__lead { max-width: 54ch; color: var(--muted); }
+.vx-hero .btn-row { justify-content: center; margin-top: var(--s-3); }
+.vx-w { display: inline-block; }
+.vx-grad { display: inline-block; padding-bottom: .06em;
+  background: linear-gradient(90deg, var(--p-accent), var(--vx-ping), var(--vx-glow), var(--p-accent));
+  background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: vx-pan 9s linear infinite; }
+@keyframes vx-pan { to { background-position: 300% 0; } }
+
+/* staggered entrance: words rise out of a blur, one after another */
+.vx-in { animation: vx-rise 1s var(--vx-ease) both; animation-delay: calc(var(--d, 0) * 80ms + 120ms); }
+@keyframes vx-rise { from { opacity: 0; transform: translateY(28px); filter: blur(10px); } to { opacity: 1; transform: none; filter: none; } }
+
+/* the theme switcher */
+.vx-themes { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: var(--s-3); font: 400 13px/1 var(--font-mono); color: var(--muted); }
+.vx-dot { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--p-ink) 18%, transparent);
+  background: radial-gradient(circle at 35% 35%, var(--c2), var(--c)); cursor: pointer; transition: transform .25s var(--vx-ease), border-color .25s, box-shadow .25s; }
+.vx-dot:hover { transform: scale(1.18); }
+.vx-dot[aria-pressed="true"] { border-color: var(--p-ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 35%, transparent), 0 0 18px var(--c); }
+.vx-dot:focus-visible { outline: 2px solid var(--p-ink); outline-offset: 3px; }
+.vx-themes__name { min-width: 15ch; text-align: left; color: var(--p-ink); }
+
+/* the stage: Veil's window in 3D, two tools floating beside it */
+.vx-stage { position: relative; width: min(1180px, 100%); margin: var(--s-7) auto 0; perspective: 1800px; animation: vx-stage-in 1.6s var(--vx-ease) .55s both; }
+@keyframes vx-stage-in { from { opacity: 0; transform: translateY(90px) scale(.96); } to { opacity: 1; transform: none; } }
+.vx-tilt { position: relative; transform-style: preserve-3d; transform-origin: 50% 0;
+  transform: rotateX(var(--rx, 22deg)) rotateY(var(--ry, 0deg)) scale(var(--sc, .92)); will-change: transform; }
+.vx-glow { position: absolute; left: 8%; right: 8%; top: 8%; bottom: -6%; z-index: -1; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--p-accent) 60%, transparent), color-mix(in srgb, var(--vx-ping) 25%, transparent) 55%, transparent);
+  filter: blur(70px); animation: vx-breathe 7s ease-in-out infinite; }
+@keyframes vx-breathe { 50% { opacity: .65; transform: scale(1.06); } }
+.vx-win { position: relative; z-index: 2; width: 74%; margin: 0 auto; aspect-ratio: 1113 / 712; border-radius: 14px; overflow: hidden;
+  background: #1d2021; transform: translateZ(40px);
+  border: 1px solid color-mix(in srgb, var(--p-ink) 16%, transparent);
+  box-shadow: 0 60px 120px -30px rgba(0, 0, 0, .75), 0 0 90px -20px color-mix(in srgb, var(--p-accent) 55%, transparent); }
+.vx-win img { display: block; width: 100%; height: 100%; }
+.vx-win::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, .09) 50%, transparent 62%); background-size: 260% 100%;
+  animation: vx-sheen 8s ease-in-out infinite; }
+@keyframes vx-sheen { 0%, 55% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
+.vx-float { position: absolute; margin: 0; z-index: 1; width: 32%;
+  transform: translate3d(var(--fx, 0px), var(--fy, 0px), var(--fz, 0px)) rotateY(var(--fr, 0deg)); }
+.vx-float img { display: block; width: 100%; height: auto; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--p-ink) 14%, transparent);
+  box-shadow: 0 40px 80px -20px rgba(0, 0, 0, .7), 0 0 60px -20px color-mix(in srgb, var(--vx-ping) 50%, transparent);
+  animation: vx-bob 7s ease-in-out infinite; }
+.vx-float--l { left: -1%; top: 6%; --fz: -80px; --fr: 14deg; }
+.vx-float--r { right: -2%; top: 46%; width: 30%; z-index: 3; --fz: 120px; --fr: -12deg; }
+.vx-float--r img { animation-delay: -3.5s; }
+@keyframes vx-bob { 50% { transform: translateY(-14px); } }
+.vx-chip { position: absolute; z-index: 4; display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 12px;
+  font: 400 13px/1 var(--font-mono); color: var(--p-ink); white-space: nowrap;
+  background: color-mix(in srgb, var(--p-surface) 72%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid color-mix(in srgb, var(--p-ink) 14%, transparent); box-shadow: 0 20px 40px -12px rgba(0, 0, 0, .6);
+  transform: translate3d(var(--fx, 0px), var(--fy, 0px), 160px); }
+.vx-chip > span { animation: vx-bob 6s ease-in-out infinite; display: inline-flex; align-items: center; gap: 6px; }
+.vx-chip--a { left: 4%; bottom: 12%; }
+.vx-chip--b { right: 9%; top: 2%; }
+.vx-chip--b > span { animation-delay: -2s; }
+
+/* ------------------------------------------------------------------ keycaps */
+.cap { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 7px;
+  font: 500 12px/1 var(--font-mono); color: var(--p-ink); white-space: nowrap;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--p-ink) 12%, var(--p-bg)), color-mix(in srgb, var(--p-ink) 5%, var(--p-bg)));
+  border: 1px solid color-mix(in srgb, var(--p-ink) 18%, transparent); border-bottom-width: 3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .35); transition: transform .12s, border-color .2s, box-shadow .2s, color .2s; }
+.keys kbd { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.keys li { transition: background-color .25s; border-radius: 8px; padding-inline: 8px; margin-inline: -8px; }
+.keys li:hover { background: color-mix(in srgb, var(--p-accent) 8%, transparent); }
+.keys li:hover .cap, .keys li.is-hit .cap { border-color: var(--p-accent); color: var(--p-accent); box-shadow: 0 0 16px color-mix(in srgb, var(--p-accent) 45%, transparent); }
+.keys li.is-hit .cap { transform: translateY(2px); border-bottom-width: 1px; }
+.vx-hint { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* ------------------------------------------------------------------ marquee strip */
+.vx-marquee { position: relative; display: grid; gap: 14px; padding: var(--s-7) 0; overflow: hidden;
+  border-block: 1px solid var(--line); background: color-mix(in srgb, var(--p-surface) 70%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+.vx-marquee__row { display: flex; width: max-content; }
+.vx-marquee__track { display: flex; gap: 14px; padding-right: 14px; animation: vx-marq 46s linear infinite; }
+.vx-marquee__row--rev .vx-marquee__track { animation-direction: reverse; animation-duration: 54s; }
+.vx-marquee:hover .vx-marquee__track { animation-play-state: paused; }
+@keyframes vx-marq { to { transform: translateX(-100%); } }
+.vx-tag { display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 18px; border-radius: 999px; white-space: nowrap;
+  font: 400 14px/1 var(--font-mono); color: var(--p-ink); background: var(--p-bg); border: 1px solid var(--line); }
+.vx-tag img { width: 20px; height: 20px; }
+.vx-tag i { width: 12px; height: 12px; border-radius: 3px; background: var(--c); }
+.vx-tag b { font-weight: 500; color: var(--p-accent); }
+
+/* ------------------------------------------------------------------ scroll reveals */
+.vx-js [data-rv] { transition: opacity .9s var(--vx-ease), transform .9s var(--vx-ease), filter .9s var(--vx-ease); transition-delay: calc(var(--i, 0) * 90ms); }
+.vx-js [data-rv]:not(.is-in) { opacity: 0; transform: translateY(40px); filter: blur(6px); }
+.vx-js [data-rv="scale"]:not(.is-in) { transform: translateY(40px) scale(.94); }
+
+/* the desktop shot zooms out to the wrap as it comes in */
+.vx-zoom { transform: scale(var(--z, 1)); transform-origin: 50% 0; will-change: transform; transition: none; }
+.vx-zoom .frame__img { transform: scale(calc(1.12 - (var(--z, 1) - .86) * .85)); transform-origin: 50% 50%; }
+
+/* ------------------------------------------------------------------ cards: a light follows the cursor */
+.card { overflow: hidden; isolation: isolate;
+  background-image: radial-gradient(420px circle at var(--mx, -999px) var(--my, -999px), color-mix(in srgb, var(--p-accent) 13%, transparent), transparent 60%); }
+.card::before { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: radial-gradient(300px circle at var(--mx, -999px) var(--my, -999px), var(--p-accent), transparent 65%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0; transition: opacity .35s; }
+.card:hover::before { opacity: 1; }
+.card .panel img { transition: transform .8s var(--vx-ease); }
+.card:hover .panel img { transform: scale(1.04); }
+
+/* frames get a soft accent edge */
+.frame--photo { box-shadow: 0 40px 100px -40px color-mix(in srgb, var(--p-accent) 45%, transparent); }
+
+/* ------------------------------------------------------------------ a rotating light ring (terminal, close button) */
+.vx-ring { position: relative; isolation: isolate; display: inline-flex; border-radius: 999px; }
+.vx-ring::before { content: ""; position: absolute; inset: -3px; z-index: -1; border-radius: inherit;
+  background: conic-gradient(from var(--vx-ang), var(--p-accent), var(--vx-ping), transparent 35%, transparent 60%, var(--p-accent));
+  filter: blur(8px); animation: vx-spin 4s linear infinite; }
+@keyframes vx-spin { to { --vx-ang: 360deg; } }
+
+/* ------------------------------------------------------------------ the install terminal */
+#install .term { background: var(--p-bg); color: var(--p-ink);
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, .7), 0 0 80px -30px color-mix(in srgb, var(--p-accent) 60%, transparent); display: flex; flex-direction: column; }
+#install .term::before { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: conic-gradient(from var(--vx-ang), transparent 0 55%, var(--p-accent), var(--vx-ping), transparent 95%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: vx-spin 6s linear infinite; }
+#install .term__bar { background: var(--p-surface); color: var(--p-muted); justify-content: space-between; }
+.term__copy { font: 400 12px/1 var(--font-mono); color: var(--p-ink); background: color-mix(in srgb, var(--p-ink) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--p-ink) 16%, transparent); border-radius: 6px; padding: 6px 10px; cursor: pointer; transition: background .2s, color .2s; }
+.term__copy:hover { background: var(--p-accent); color: var(--p-bg); }
+#install .term__body { flex: 1 1 auto; }
+#install .term .p { color: var(--p-accent); }
+#install .term .c { color: color-mix(in srgb, var(--p-ink) 45%, var(--p-bg)); }
+#install .term .out { color: var(--p-muted); }
+.term__status { display: flex; align-items: center; gap: 0; height: 26px; font: 500 12px/26px var(--font-mono); background: var(--p-surface); color: var(--p-muted); }
+.term__status b { padding: 0 12px; background: var(--p-accent); color: var(--p-bg); font-weight: 600; }
+.term__status span { padding: 0 12px; }
+.term__status .r { margin-left: auto; }
+.caret { display: inline-block; width: .6em; height: 1.15em; vertical-align: -.2em; margin-left: 2px; background: var(--p-accent); animation: vx-blink 1s steps(1) infinite; }
+@keyframes vx-blink { 50% { opacity: 0; } }
+
+/* ------------------------------------------------------------------ the logo in the questions section */
+#faq .faq-logo { position: relative; overflow: hidden; }
+#faq .faq-logo::before { content: ""; position: absolute; inset: 15%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--p-accent) 55%, transparent), transparent); filter: blur(30px); animation: vx-breathe 6s ease-in-out infinite; }
+#faq .faq-logo img { position: relative; animation: vx-bob 6s ease-in-out infinite; filter: drop-shadow(0 20px 40px rgba(0, 0, 0, .5)); }
+.faq__item { transition: transform .3s var(--vx-ease); }
+.faq__item:hover { transform: translateX(6px); }
+
+/* ------------------------------------------------------------------ the close */
+footer.closing { overflow: hidden; isolation: isolate; }
+footer.closing > .vx-aurora { z-index: 0; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 25%, #000 60%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 25%, #000 60%, transparent); }
+footer.closing #close-h { font-size: clamp(44px, 7vw, 104px); line-height: 1; }
+footer.closing .vx-ring .btn { position: relative; }
+
+/* buttons glow on hover */
+.btn--primary { transition: box-shadow .3s; }
+.btn--primary:hover { box-shadow: 0 0 0 1px var(--p-accent), 0 10px 40px -6px var(--p-accent); }
+
+/* ------------------------------------------------------------------ small screens */
+@media (max-width: 1023px) {
+  .vx-chip--b { display: none; }
+}
+@media (max-width: 639px) {
+  .vx-stage { margin-top: var(--s-7); perspective: 900px; }
+  .vx-win { width: 100%; border-radius: 10px; }
+  .vx-float, .vx-chip { display: none; }
+  .vx-themes__name { display: none; }
+  .vx-marquee { padding: var(--s-5) 0; }
+  .vx-tag { height: 38px; font-size: 13px; }
+  .keys li { padding-inline: 0; margin-inline: 0; }
+}
+
+/* ------------------------------------------------------------------ reduced motion: everything rests */
+@media (prefers-reduced-motion: reduce) {
+  .vx-in, .vx-stage, .vx-grad, .vx-gridlines, .vx-glow, .vx-win::after, .vx-float img, .vx-chip > span,
+  .vx-marquee__track, .vx-ring::before, #install .term::before, .caret, #faq .faq-logo::before, #faq .faq-logo img { animation: none !important; }
+  .vx-js [data-rv] { opacity: 1 !important; transform: none !important; filter: none !important; transition: none !important; }
+  .vx-tilt { transform: none !important; }
+  .vx-zoom, .vx-zoom .frame__img { transform: none !important; }
+  .vx-marquee__row { width: auto; flex-wrap: wrap; }
+  :root { transition: none; }
+}
+
+/* shortcuts: four lit panels, two by two, so each key and its action have room */
+#shortcuts .grid { row-gap: var(--gap, 24px); }
+#shortcuts .key-group { padding: 28px 32px; }
+#shortcuts .key-group h3 { color: var(--p-accent); }
+@media (max-width: 639px) { #shortcuts .key-group { grid-column: 1 / -1; padding: 20px; } }
+footer.closing .closing__cta .section-head { max-width: none; }
+footer.closing #close-h { max-width: 14ch; font-size: clamp(40px, 6vw, 92px); }
+footer.closing .vx-ring { display: flex; }
+footer.closing .vx-ring > .btn { flex: 1 1 auto; }

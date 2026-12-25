@@ -1,6 +1,7 @@
-// Shell detection (spec section 4): PowerShell/CMD/Git Bash/WSL on Windows, POSIX shells on Linux/macOS.
+// Shell detection (spec section 4): PowerShell, CMD, Git Bash, WSL distros on Windows; POSIX shells on Unix.
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
+#[cfg(target_os = "windows")]
 use std::process::Command;
 use serde::Serialize;
 
@@ -57,6 +58,7 @@ fn list_wsl_distros() -> Vec<String> {
         return Vec::new();
     }
 
+    // wsl.exe -l -q output is UTF-16LE. Decode it properly.
     let (chunks, _) = output.stdout.as_chunks::<2>();
     let utf16: Vec<u16> = chunks
         .iter()
@@ -64,6 +66,7 @@ fn list_wsl_distros() -> Vec<String> {
         .collect();
     let mut text = String::from_utf16_lossy(&utf16);
 
+    // Strip BOM, \r, null characters.
     text = text.trim_start_matches('\u{FEFF}').to_string();
     text = text.replace(['\r', '\0'], "");
 
@@ -73,98 +76,100 @@ fn list_wsl_distros() -> Vec<String> {
         .collect()
 }
 
-#[cfg(not(target_os = "windows"))]
-fn which_shell(name: &str) -> Option<String> {
-    let out = Command::new("which").arg(name).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let path = String::from_utf8_lossy(&out.stdout).lines().next()?.trim().to_string();
-    if path.is_empty() { None } else { Some(path) }
-}
-
+#[cfg(target_os = "windows")]
 #[tauri::command]
 pub async fn list_shells() -> Result<Vec<ShellInfo>, String> {
     let mut shells: Vec<ShellInfo> = Vec::new();
 
-    #[cfg(target_os = "windows")]
-    {
+    // Windows PowerShell
+    shells.push(ShellInfo {
+        id: "powershell".to_string(),
+        name: "Windows PowerShell".to_string(),
+        program: "powershell.exe".to_string(),
+        args: vec!["-NoLogo".to_string()],
+    });
+
+    // PowerShell 7
+    if pwsh_available() {
         shells.push(ShellInfo {
-            id: "powershell".to_string(),
-            name: "Windows PowerShell".to_string(),
-            program: "powershell.exe".to_string(),
+            id: "pwsh".to_string(),
+            name: "PowerShell 7".to_string(),
+            program: "pwsh.exe".to_string(),
             args: vec!["-NoLogo".to_string()],
         });
-
-        if pwsh_available() {
-            shells.push(ShellInfo {
-                id: "pwsh".to_string(),
-                name: "PowerShell 7".to_string(),
-                program: "pwsh.exe".to_string(),
-                args: vec!["-NoLogo".to_string()],
-            });
-        }
-
-        shells.push(ShellInfo {
-            id: "cmd".to_string(),
-            name: "Command Prompt".to_string(),
-            program: "cmd.exe".to_string(),
-            args: Vec::new(),
-        });
-
-        if let Some(bash_path) = find_git_bash() {
-            shells.push(ShellInfo {
-                id: "git-bash".to_string(),
-                name: "Git Bash".to_string(),
-                program: bash_path,
-                args: vec!["--login".to_string(), "-i".to_string()],
-            });
-        }
-
-        for distro in list_wsl_distros() {
-            shells.push(ShellInfo {
-                id: format!("wsl-{}", distro),
-                name: format!("WSL: {}", distro),
-                program: "wsl.exe".to_string(),
-                args: vec!["-d".to_string(), distro],
-            });
-        }
     }
 
-    #[cfg(not(target_os = "windows"))]
-    {
-        let mut seen: Vec<String> = Vec::new();
-        let mut push_shell = |id: &str, name: &str, program: String| {
-            if !seen.contains(&program) {
-                seen.push(program.clone());
-                shells.push(ShellInfo {
-                    id: id.to_string(),
-                    name: name.to_string(),
-                    program,
-                    args: Vec::new(),
-                });
-            }
-        };
+    // CMD
+    shells.push(ShellInfo {
+        id: "cmd".to_string(),
+        name: "Command Prompt".to_string(),
+        program: "cmd.exe".to_string(),
+        args: Vec::new(),
+    });
 
-        if let Ok(default_sh) = std::env::var("SHELL")
-            && !default_sh.is_empty()
-            && std::path::Path::new(&default_sh).exists()
-        {
-            let stem = std::path::Path::new(&default_sh)
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "default".to_string());
-            push_shell(&stem, &format!("{stem} (default)"), default_sh);
+    // Git Bash
+    if let Some(bash_path) = find_git_bash() {
+        shells.push(ShellInfo {
+            id: "git-bash".to_string(),
+            name: "Git Bash".to_string(),
+            program: bash_path,
+            args: vec!["--login".to_string(), "-i".to_string()],
+        });
+    }
+
+    // WSL distros
+    for distro in list_wsl_distros() {
+        shells.push(ShellInfo {
+            id: format!("wsl-{}", distro),
+            name: format!("WSL: {}", distro),
+            program: "wsl.exe".to_string(),
+            args: vec!["-d".to_string(), distro],
+        });
+    }
+
+    Ok(shells)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+pub async fn list_shells() -> Result<Vec<ShellInfo>, String> {
+    use std::path::Path;
+
+    let mut shells: Vec<ShellInfo> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+
+    let mut push_if_exists = |id: &str, name: &str, program: &str, args: Vec<String>| {
+        if Path::new(program).exists() && !seen.iter().any(|p| p == program) {
+            seen.push(program.to_string());
+            shells.push(ShellInfo {
+                id: id.to_string(),
+                name: name.to_string(),
+                program: program.to_string(),
+                args,
+            });
         }
+    };
 
-        for (id, label) in [
-            ("fish", "Fish"),
-            ("zsh", "Zsh"),
-            ("bash", "Bash"),
-            ("sh", "POSIX sh"),
-        ] {
-            if let Some(path) = which_shell(id) {
-                push_shell(id, label, path);
+    if let Ok(default_shell) = std::env::var("SHELL")
+        && !default_shell.is_empty()
+    {
+        let stem = Path::new(&default_shell)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("shell");
+        push_if_exists(stem, stem, &default_shell, Vec::new());
+    }
+
+    for (id, name, candidates) in [
+        ("bash", "Bash", ["/bin/bash", "/usr/bin/bash"]),
+        ("zsh", "Zsh", ["/bin/zsh", "/usr/bin/zsh"]),
+        ("fish", "Fish", ["/usr/bin/fish", "/bin/fish"]),
+        ("sh", "POSIX sh", ["/bin/sh", "/usr/bin/sh"]),
+    ] {
+        for cand in candidates {
+            if Path::new(cand).exists() {
+                push_if_exists(id, name, cand, Vec::new());
+                break;
             }
         }
     }
