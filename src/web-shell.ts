@@ -3,7 +3,7 @@
 // file manipulation (mkdir/touch/write/rm/echo redirection/reset-fs), man/help docs,
 // OSC 133/7/777 shell integration sequences, and live theme switching.
 
-import { getCurrentTheme, getTheme, THEME_ORDER } from "./themes";
+import { getCurrentTheme, getTheme, THEME_ORDER } from "./core/themes";
 import { getUptimeSeconds } from "./web-sim";
 
 export interface WebShellInfo {
