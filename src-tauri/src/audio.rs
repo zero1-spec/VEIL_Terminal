@@ -146,14 +146,14 @@ pub fn audio_start(app: AppHandle, state: State<'_, AudioState>) -> Result<(), S
         #[cfg(not(target_os = "windows"))]
         let (device, supported) = {
             let preferred = host.input_devices().ok().and_then(|devs| {
-                let list: Vec<_> = devs.collect();
+                let mut list: Vec<_> = devs.collect();
                 for needle in ["monitor", "loopback", "pipewire", "pulse", "default"] {
-                    if let Some(d) = list.iter().find(|d| {
+                    if let Some(idx) = list.iter().position(|d| {
                         d.name()
                             .map(|n| n.to_ascii_lowercase().contains(needle))
                             .unwrap_or(false)
                     }) {
-                        return Some(d.clone());
+                        return Some(list.swap_remove(idx));
                     }
                 }
                 list.into_iter().next()

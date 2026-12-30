@@ -145,15 +145,17 @@ pub async fn list_shells() -> Result<Vec<ShellInfo>, String> {
             .unwrap_or(false)
     };
 
-    let friendly_name = |id: &str| match id {
-        "bash" => "Bash",
-        "zsh" => "Zsh",
-        "fish" => "Fish",
-        "dash" => "Dash",
-        "sh" => "POSIX sh",
-        "pwsh" => "PowerShell 7",
-        other => other,
-    };
+    fn friendly_name(id: &str) -> &str {
+        match id {
+            "bash" => "Bash",
+            "zsh" => "Zsh",
+            "fish" => "Fish",
+            "dash" => "Dash",
+            "sh" => "POSIX sh",
+            "pwsh" => "PowerShell 7",
+            other => other,
+        }
+    }
 
     let mut push_if_exists = |id: &str, name: &str, program: &str, args: Vec<String>| {
         let p = Path::new(program);
