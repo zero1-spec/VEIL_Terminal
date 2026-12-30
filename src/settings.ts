@@ -346,7 +346,7 @@ function openSettings(): void {
   const ffStatusText = document.createElement("span");
   ffStatusText.textContent = "Checking fastfetch…";
   Object.assign(ffStatusText.style, { fontSize: "11px", color: "var(--dim)" });
-  const installBtn = makeButton("Install with winget");
+  const installBtn = makeButton("Install fastfetch");
   installBtn.style.display = "none";
   ffStatusRow.append(ffStatusText, installBtn);
   box.appendChild(ffStatusRow);
@@ -394,7 +394,7 @@ function openSettings(): void {
       .finally(() => {
         if (!isOverlayAlive()) return;
         installBtn.disabled = false;
-        installBtn.textContent = "Install with winget";
+        installBtn.textContent = "Install fastfetch";
       });
   });
 
@@ -637,8 +637,8 @@ function openSettings(): void {
 
     logoSelect.replaceChildren();
     const logos = isVf
-      ? (["veil", "windows", "small", "none", "custom"] as const)
-      : (["auto", "none", "windows", "arch", "ubuntu", "small", "custom"] as const);
+      ? (["veil", "debian", "windows", "small", "none", "custom"] as const)
+      : (["auto", "none", "debian", "windows", "arch", "ubuntu", "small", "custom"] as const);
     for (const l of logos) {
       const opt = document.createElement("option");
       opt.value = l;

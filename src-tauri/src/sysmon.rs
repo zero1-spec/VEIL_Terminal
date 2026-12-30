@@ -1,17 +1,21 @@
 use std::sync::Mutex;
 
 use serde::Serialize;
-use sysinfo::{Pid, ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessesToUpdate, System, Users};
 use tauri::State;
 
 pub struct SysmonState {
     sys: Mutex<System>,
+    users: Mutex<Users>,
 }
 
 impl Default for SysmonState {
     fn default() -> Self {
+        let mut sys = System::new();
+        sys.refresh_cpu_usage();
         Self {
-            sys: Mutex::new(System::new()),
+            sys: Mutex::new(sys),
+            users: Mutex::new(Users::new_with_refreshed_list()),
         }
     }
 }
@@ -40,7 +44,8 @@ pub struct SysmonSnapshot {
 
 #[tauri::command]
 pub async fn sysmon_snapshot(state: State<'_, SysmonState>) -> Result<SysmonSnapshot, String> {
-    let mut sys = state.sys.lock().map_err(|e| e.to_string())?;
+    let mut sys = state.sys.lock().unwrap_or_else(|e| e.into_inner());
+    let users = state.users.lock().unwrap_or_else(|e| e.into_inner());
     sys.refresh_cpu_usage();
     sys.refresh_memory();
     sys.refresh_processes(ProcessesToUpdate::All, true);
@@ -55,12 +60,23 @@ pub async fn sysmon_snapshot(state: State<'_, SysmonState>) -> Result<SysmonSnap
     let processes = sys
         .processes()
         .iter()
-        .map(|(pid, p)| ProcInfo {
-            pid: pid.as_u32(),
-            name: p.name().to_string_lossy().into_owned(),
-            cpu: p.cpu_usage(),
-            mem: p.memory(),
-            user: p.user_id().map(|u| u.to_string()).unwrap_or_default(),
+        .map(|(pid, p)| {
+            let user = p
+                .user_id()
+                .map(|uid| {
+                    users
+                        .get_user_by_id(uid)
+                        .map(|u| u.name().to_string())
+                        .unwrap_or_else(|| uid.to_string())
+                })
+                .unwrap_or_default();
+            ProcInfo {
+                pid: pid.as_u32(),
+                name: p.name().to_string_lossy().into_owned(),
+                cpu: p.cpu_usage(),
+                mem: p.memory(),
+                user,
+            }
         })
         .collect();
 
@@ -77,7 +93,10 @@ pub async fn sysmon_snapshot(state: State<'_, SysmonState>) -> Result<SysmonSnap
 
 #[tauri::command]
 pub async fn sysmon_kill(state: State<'_, SysmonState>, pid: u32) -> Result<bool, String> {
-    let sys = state.sys.lock().map_err(|e| e.to_string())?;
+    if pid <= 1 {
+        return Err("Refusing to signal init/kernel process".to_string());
+    }
+    let sys = state.sys.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(proc) = sys.process(Pid::from_u32(pid)) {
         Ok(proc.kill())
     } else {

@@ -3,10 +3,10 @@
 import { clamp } from "./color";
 
 export type CursorStyle = "block" | "bar" | "underline";
-export type FastfetchLogo = "auto" | "none" | "windows" | "arch" | "ubuntu" | "small" | "custom";
+export type FastfetchLogo = "auto" | "none" | "debian" | "windows" | "arch" | "ubuntu" | "small" | "custom";
 export type FastfetchKeyStyle = "string" | "icon" | "both";
 export type FetchEngine = "veilfetch" | "fastfetch";
-export type VeilfetchLogo = "veil" | "windows" | "small" | "none" | "custom";
+export type VeilfetchLogo = "veil" | "debian" | "windows" | "small" | "none" | "custom";
 export type VeilfetchPosition = "left" | "top";
 export type CustomLogoStyle = "image" | "art";
 export type CustomArtStyle = "colour" | "ascii" | "mono";
@@ -46,6 +46,7 @@ export const VEILFETCH_MODULES = [
   "uptime",
   "packages",
   "shell",
+  "desktop",
   "terminal",
   "theme",
   "font",
@@ -186,7 +187,7 @@ export function loadSettings(): VeilSettings {
     const fetchEngine: FetchEngine = s.fetchEngine === "fastfetch" ? "fastfetch" : "veilfetch";
 
     const vfRaw = (s.veilfetch && typeof s.veilfetch === "object" ? s.veilfetch : {}) as Partial<VeilfetchSettings>;
-    const validVfLogos: VeilfetchLogo[] = ["veil", "windows", "small", "none", "custom"];
+    const validVfLogos: VeilfetchLogo[] = ["veil", "debian", "windows", "small", "none", "custom"];
     const vfLogo: VeilfetchLogo = validVfLogos.includes(vfRaw.logo as VeilfetchLogo)
       ? (vfRaw.logo as VeilfetchLogo)
       : DEFAULT_VEILFETCH.logo;
@@ -213,7 +214,7 @@ export function loadSettings(): VeilSettings {
     };
 
     const ffRaw = (s.fastfetch && typeof s.fastfetch === "object" ? s.fastfetch : {}) as Partial<FastfetchSettings>;
-    const validFfLogos: FastfetchLogo[] = ["auto", "none", "windows", "arch", "ubuntu", "small", "custom"];
+    const validFfLogos: FastfetchLogo[] = ["auto", "none", "debian", "windows", "arch", "ubuntu", "small", "custom"];
     const ffLogo: FastfetchLogo = validFfLogos.includes(ffRaw.logo as FastfetchLogo)
       ? (ffRaw.logo as FastfetchLogo)
       : DEFAULT_FASTFETCH.logo;

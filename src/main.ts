@@ -39,8 +39,9 @@ import {
 } from "./settings";
 
 function applyThemeByName(name: string): void {
+  const nextTheme = getTheme(name);
+  if (!nextTheme) return;
   applyTheme(name);
-  const nextTheme = getTheme(name)!;
   tabs.forEach((tab) => {
     tab.panes.forEach((pane) => {
       pane.term.options.theme = buildXtermTheme(nextTheme);

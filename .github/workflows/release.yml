@@ -87,11 +87,52 @@ jobs:
       - name: Install frontend dependencies
         run: npm install
 
+      - name: Ensure Unix shim and Debian script permissions
+        run: |
+          chmod +x src-tauri/linux/postinst.sh
+          chmod +x src-tauri/resources/shims/bin/fastfetch \
+            src-tauri/resources/shims/bin/veilclock \
+            src-tauri/resources/shims/bin/veiltop \
+            src-tauri/resources/shims/bin/veilwave \
+            src-tauri/resources/shims/aliases/cava \
+            src-tauri/resources/shims/aliases/htop \
+            src-tauri/resources/shims/aliases/neofetch \
+            src-tauri/resources/shims/aliases/peaclock
+
       - name: Build and stage veilfetch sidecar
         run: node scripts/prepare-sidecar.mjs --target x86_64-unknown-linux-gnu
 
       - name: Build Tauri Linux bundles
         run: npx tauri build --target x86_64-unknown-linux-gnu --bundles appimage,deb
+
+      - name: Verify Debian .deb package metadata and contents
+        run: |
+          set -euo pipefail
+          deb_dir="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb"
+          shopt -s nullglob
+          debs=("$deb_dir"/*.deb)
+          test "${#debs[@]}" -ge 1
+          for deb in "${debs[@]}"; do
+            echo "=== Metadata: $deb ==="
+            dpkg-deb -I "$deb"
+            echo "=== Contents: $deb ==="
+            dpkg-deb -c "$deb"
+            dpkg-deb -c "$deb" | grep -E '^-rwxr.x..x.*/usr/bin/veilfetch$'
+          done
+
+      - name: Generate Linux SHA-256 checksums
+        run: |
+          set -euo pipefail
+          out="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/linux-SHA256SUMS.txt"
+          : > "$out"
+          for f in \
+            src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage \
+            src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb; do
+            if [ -f "$f" ]; then
+              (cd "$(dirname "$f")" && sha256sum "$(basename "$f")") >> "$out"
+            fi
+          done
+          cat "$out"
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
@@ -100,6 +141,7 @@ jobs:
           path: |
             src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
             src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+            src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/linux-SHA256SUMS.txt
           if-no-files-found: error
 
   release:
@@ -114,6 +156,13 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: Generate combined SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          rm -f artifacts/linux-SHA256SUMS.txt artifacts/SHA256SUMS.txt
+          (cd artifacts && sha256sum * > SHA256SUMS.txt)
+          cat artifacts/SHA256SUMS.txt
 
       - name: Create GitHub Release and upload artifacts
         uses: softprops/action-gh-release@v2

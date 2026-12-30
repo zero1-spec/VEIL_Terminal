@@ -1,9 +1,10 @@
 // PTY layer (spec section 5): spawn/write/resize/kill, batched output events.
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
 use std::process::Command;
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
@@ -45,6 +46,22 @@ fn resolve_shims_dir(app: &AppHandle) -> Option<PathBuf> {
             return Some(b);
         }
     }
+    #[cfg(not(target_os = "windows"))]
+    {
+        for sys in [
+            "/usr/lib/Veil/resources/shims",
+            "/usr/lib/veil/resources/shims",
+            "/usr/lib/Veil/shims",
+            "/usr/lib/veil/shims",
+            "/usr/share/veil/resources/shims",
+            "/usr/share/veil/shims",
+        ] {
+            let p = PathBuf::from(sys);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
     let dev = strip_verbatim_prefix(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("resources")
@@ -77,42 +94,78 @@ fn host_has_command(name: &str) -> bool {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn host_has_command(name: &str) -> bool {
-    let Ok(out) = Command::new("which").arg(name).output() else {
-        return false;
-    };
-    if !out.status.success() {
-        return false;
-    }
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .any(|l| {
-            let t = l.trim();
-            !t.is_empty() && !t.to_ascii_lowercase().contains("/veil/")
-        })
-}
-
-#[cfg(target_os = "windows")]
-fn aliases_base_dir() -> Option<PathBuf> {
-    let local = std::env::var_os("LOCALAPPDATA")?;
-    Some(strip_verbatim_prefix(
-        &PathBuf::from(local).join("Veil").join("aliases"),
-    ))
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .map(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+        .unwrap_or(false)
 }
 
 #[cfg(not(target_os = "windows"))]
-fn aliases_base_dir() -> Option<PathBuf> {
+fn host_has_command(name: &str) -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    for dir in std::env::split_paths(&path_var) {
+        let dir_lower = dir.to_string_lossy().to_ascii_lowercase();
+        if dir_lower.contains("/veil/") || dir_lower.ends_with("/veil") {
+            continue;
+        }
+        let cand = dir.join(name);
+        if is_executable_file(&cand) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "windows")]
+fn veil_data_base_dir() -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(strip_verbatim_prefix(&PathBuf::from(local).join("Veil")))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn veil_data_base_dir() -> Option<PathBuf> {
     std::env::var_os("XDG_DATA_HOME")
-        .map(|d| PathBuf::from(d).join("veil").join("aliases"))
+        .filter(|d| !d.is_empty() && Path::new(d).is_absolute())
+        .map(|d| PathBuf::from(d).join("veil"))
         .or_else(|| {
             std::env::var_os("HOME").map(|h| {
                 PathBuf::from(h)
                     .join(".local")
                     .join("share")
                     .join("veil")
-                    .join("aliases")
             })
         })
+}
+
+fn aliases_base_dir() -> Option<PathBuf> {
+    veil_data_base_dir().map(|d| d.join("aliases"))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn resolve_executable_bin_dir(src_bin: &Path) -> Option<PathBuf> {
+    let tool_names = ["fastfetch", "veilclock", "veiltop", "veilwave"];
+    let all_exec = tool_names.iter().all(|n| {
+        let p = src_bin.join(n);
+        !p.exists() || is_executable_file(&p)
+    });
+    if all_exec {
+        return Some(src_bin.to_path_buf());
+    }
+    let dest = veil_data_base_dir()?.join("bin");
+    std::fs::create_dir_all(&dest).ok()?;
+    for name in tool_names {
+        let src = src_bin.join(name);
+        if src.exists() {
+            let dst = dest.join(name);
+            let _ = std::fs::copy(&src, &dst);
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    Some(dest)
 }
 
 fn prepare_aliases_dir(src_aliases: &Path) -> Option<PathBuf> {
@@ -125,11 +178,14 @@ fn prepare_aliases_dir(src_aliases: &Path) -> Option<PathBuf> {
             let _ = std::fs::remove_file(&cmd_dest);
             let _ = std::fs::remove_file(&sh_dest);
         } else {
-            let cmd_src = src_aliases.join(format!("{name}.cmd"));
-            let sh_src = src_aliases.join(name);
-            if cmd_src.exists() {
-                let _ = std::fs::copy(&cmd_src, &cmd_dest);
+            #[cfg(target_os = "windows")]
+            {
+                let cmd_src = src_aliases.join(format!("{name}.cmd"));
+                if cmd_src.exists() {
+                    let _ = std::fs::copy(&cmd_src, &cmd_dest);
+                }
             }
+            let sh_src = src_aliases.join(name);
             if sh_src.exists() {
                 let _ = std::fs::copy(&sh_src, &sh_dest);
                 #[cfg(unix)]
@@ -158,12 +214,16 @@ pub struct PtyState {
 }
 
 impl PtyState {
-    /// Kill every running shell; called once when the app exits.
+    /// Kill and reap every running shell; called once when the app exits.
     pub fn kill_all(&self) {
-        let mut sessions = self.sessions.lock().unwrap();
-        for (_, session) in sessions.drain() {
-            let mut child = session.child;
-            let _ = child.kill();
+        let drained: Vec<PtySession> = {
+            let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            sessions.drain().map(|(_, s)| s).collect()
+        };
+        for mut session in drained {
+            drop(session.writer);
+            let _ = session.child.kill();
+            let _ = session.child.wait();
         }
     }
 }
@@ -183,18 +243,28 @@ pub fn pty_spawn(
 ) -> Result<String, String> {
     // id is generated by the frontend (crypto.randomUUID) and passed in.
 
+    let cols = cols.max(1);
+    let rows = rows.max(1);
+
     #[cfg(target_os = "windows")]
     let default_prog = "powershell.exe".to_string();
     #[cfg(not(target_os = "windows"))]
     let default_prog = std::env::var("SHELL")
         .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/bin/sh".to_string());
+        .filter(|s| !s.is_empty() && Path::new(s).exists())
+        .unwrap_or_else(|| {
+            if Path::new("/bin/bash").exists() {
+                "/bin/bash".to_string()
+            } else {
+                "/bin/sh".to_string()
+            }
+        });
 
-    let mut cmd = match program {
-        Some(ref prog) => CommandBuilder::new(prog.as_str()),
-        None => CommandBuilder::new(default_prog.as_str()),
-    };
+    let chosen_prog = program
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_prog.as_str());
+    let mut cmd = CommandBuilder::new(chosen_prog);
 
     match &args {
         Some(a) => {
@@ -222,6 +292,15 @@ pub fn pty_spawn(
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("VEIL_TERM", "1");
+    #[cfg(not(target_os = "windows"))]
+    {
+        let lang = std::env::var("LANG").unwrap_or_default();
+        let lc_all = std::env::var("LC_ALL").unwrap_or_default();
+        let is_c_locale = |v: &str| v.is_empty() || v == "C" || v == "POSIX";
+        if is_c_locale(&lang) && is_c_locale(&lc_all) {
+            cmd.env("LANG", "C.UTF-8");
+        }
+    }
     let shell_label = program
         .as_deref()
         .and_then(|p| Path::new(p).file_stem())
@@ -248,6 +327,7 @@ pub fn pty_spawn(
     #[cfg(not(target_os = "windows"))]
     let vf_name = "veilfetch";
 
+    let mut found_vf = false;
     if let Ok(exe) = std::env::current_exe()
         && let Some(exe_dir) = exe.parent()
     {
@@ -255,13 +335,31 @@ pub fn pty_spawn(
         let vf = clean_exe_dir.join(vf_name);
         if vf.exists() {
             extra_paths.push(clean_exe_dir);
-        } else {
-            eprintln!("veil: {vf_name} not found at {}", vf.display());
+            found_vf = true;
         }
+    }
+    #[cfg(not(target_os = "windows"))]
+    if !found_vf {
+        for cand_dir in ["/usr/bin", "/usr/lib/veil", "/usr/lib/Veil"] {
+            let p = PathBuf::from(cand_dir);
+            if p.join(vf_name).exists() {
+                extra_paths.push(p);
+                found_vf = true;
+                break;
+            }
+        }
+    }
+    if !found_vf {
+        eprintln!("veil: {vf_name} sidecar not found");
     }
     if let Some(shims) = resolve_shims_dir(&app) {
         let bin_dir = shims.join("bin");
         if bin_dir.exists() {
+            #[cfg(not(target_os = "windows"))]
+            if let Some(exec_bin_dir) = resolve_executable_bin_dir(&bin_dir) {
+                extra_paths.push(exec_bin_dir);
+            }
+            #[cfg(target_os = "windows")]
             extra_paths.push(bin_dir);
         }
         if linux_aliases.unwrap_or(false) {
@@ -325,7 +423,7 @@ pub fn pty_spawn(
 
     spawn_output_thread(app, id.clone(), reader);
 
-    state.sessions.lock().unwrap().insert(
+    state.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(
         id.clone(),
         PtySession {
             master: pair.master,
@@ -354,6 +452,7 @@ fn spawn_output_thread(app: AppHandle, id: String, mut reader: Box<dyn Read + Se
                         break;
                     }
                 }
+                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
                 Err(_) => break,
             }
         }
@@ -387,9 +486,13 @@ fn spawn_output_thread(app: AppHandle, id: String, mut reader: Box<dyn Read + Se
             let _ = app.emit(&output_event, &pending);
         }
 
-        // Drop the session (closes master/writer) and tell the frontend.
-        if let Some(state) = app.try_state::<PtyState>() {
-            state.sessions.lock().unwrap().remove(&id);
+        // Drop the session (closes master/writer), reap child, and tell the frontend.
+        let removed = app.try_state::<PtyState>().and_then(|state| {
+            state.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&id)
+        });
+        if let Some(mut session) = removed {
+            drop(session.writer);
+            let _ = session.child.wait();
         }
         let _ = app.emit(&exit_event, ());
     });
@@ -397,27 +500,28 @@ fn spawn_output_thread(app: AppHandle, id: String, mut reader: Box<dyn Read + Se
 
 #[tauri::command]
 pub fn pty_write(state: State<'_, PtyState>, id: String, data: String) -> Result<(), String> {
-    let mut sessions = state.sessions.lock().unwrap();
+    let mut sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
     let session = sessions
         .get_mut(&id)
         .ok_or_else(|| format!("pty {id} not found"))?;
     session
         .writer
         .write_all(data.as_bytes())
+        .and_then(|_| session.writer.flush())
         .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
 pub fn pty_resize(state: State<'_, PtyState>, id: String, cols: u16, rows: u16) -> Result<(), String> {
-    let sessions = state.sessions.lock().unwrap();
+    let sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
     let session = sessions
         .get(&id)
         .ok_or_else(|| format!("pty {id} not found"))?;
     session
         .master
         .resize(PtySize {
-            rows,
-            cols,
+            rows: rows.max(1),
+            cols: cols.max(1),
             pixel_width: 0,
             pixel_height: 0,
         })
@@ -426,10 +530,14 @@ pub fn pty_resize(state: State<'_, PtyState>, id: String, cols: u16, rows: u16) 
 
 #[tauri::command]
 pub fn pty_kill(state: State<'_, PtyState>, id: String) -> Result<(), String> {
-    let mut sessions = state.sessions.lock().unwrap();
-    let session = sessions
-        .remove(&id)
-        .ok_or_else(|| format!("pty {id} not found"))?;
-    let mut child = session.child;
-    child.kill().map_err(|err| err.to_string())
+    let mut session = {
+        let mut sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        sessions
+            .remove(&id)
+            .ok_or_else(|| format!("pty {id} not found"))?
+    };
+    drop(session.writer);
+    let kill_res = session.child.kill().map_err(|err| err.to_string());
+    let _ = session.child.wait();
+    kill_res
 }

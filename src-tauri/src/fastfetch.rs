@@ -1,6 +1,7 @@
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
 use std::process::Command;
 
 #[cfg(target_os = "windows")]
@@ -14,8 +15,22 @@ fn veil_data_dir() -> Option<PathBuf> {
 #[cfg(not(target_os = "windows"))]
 fn veil_data_dir() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|d| !d.is_empty() && Path::new(d).is_absolute())
         .map(|d| PathBuf::from(d).join("veil"))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("veil")))
+}
+
+fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.to_string());
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
@@ -83,15 +98,19 @@ pub fn find_fastfetch_sync() -> Option<String> {
 
 #[cfg(not(target_os = "windows"))]
 pub fn find_fastfetch_sync() -> Option<String> {
-    let out = Command::new("which").arg("fastfetch").output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if !trimmed.is_empty() && !trimmed.to_ascii_lowercase().contains("/veil/") {
-            return Some(trimmed.to_string());
+    use std::os::unix::fs::PermissionsExt;
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let lower = dir.to_string_lossy().to_ascii_lowercase();
+        if lower.contains("/veil/") || lower.ends_with("/veil") {
+            continue;
+        }
+        let cand = dir.join("fastfetch");
+        if std::fs::metadata(&cand)
+            .map(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+            .unwrap_or(false)
+        {
+            return Some(cand.to_string_lossy().into_owned());
         }
     }
     None
@@ -138,17 +157,14 @@ pub async fn install_fastfetch() -> Result<String, String> {
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
 pub async fn install_fastfetch() -> Result<String, String> {
-    Err("Automatic fastfetch install is only supported on Windows (winget). Install fastfetch via your system package manager.".to_string())
+    Err("Automatic install is Windows-only (winget). On Debian/Ubuntu, run: sudo apt install fastfetch (or install it from your distro package manager).".to_string())
 }
 
 #[tauri::command]
 pub async fn write_fastfetch_config(config_json: String) -> Result<String, String> {
     let path = veil_fastfetch_config_path()
         .ok_or_else(|| "Veil config directory is not set".to_string())?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, config_json).map_err(|e| e.to_string())?;
+    write_atomic(&path, config_json.as_bytes())?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -156,10 +172,7 @@ pub async fn write_fastfetch_config(config_json: String) -> Result<String, Strin
 pub async fn write_veilfetch_config(config_json: String) -> Result<String, String> {
     let dir = veil_data_dir().ok_or_else(|| "Veil config directory is not set".to_string())?;
     let path = dir.join("veilfetch.json");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, config_json).map_err(|e| e.to_string())?;
+    write_atomic(&path, config_json.as_bytes())?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -177,10 +190,7 @@ pub async fn save_custom_logo(ansi: String) -> Result<String, String> {
         ));
     }
     let path = custom_logo_path_pb().ok_or_else(|| "Veil data directory is not available".to_string())?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, ansi).map_err(|e| e.to_string())?;
+    write_atomic(&path, ansi.as_bytes())?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -219,10 +229,7 @@ pub async fn save_custom_logo_png(bytes: Vec<u8>) -> Result<String, String> {
         return Err("Invalid PNG data".to_string());
     }
     let path = custom_logo_png_pb().ok_or_else(|| "Veil data directory is not available".to_string())?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    write_atomic(&path, &bytes)?;
     Ok(path.to_string_lossy().into_owned())
 }
 

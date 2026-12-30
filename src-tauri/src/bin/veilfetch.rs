@@ -1,7 +1,7 @@
 use std::env;
 use std::fs;
 use std::net::UdpSocket;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use sysinfo::{Disks, System};
@@ -228,14 +228,227 @@ mod win {
 
 #[cfg(not(target_os = "windows"))]
 mod win {
-    pub fn gpu_name() -> Option<String> { None }
-    pub fn resolution() -> Option<String> { None }
-    pub fn battery() -> Option<String> { None }
-    pub fn terminal_width() -> Option<usize> { None }
+    use std::env;
+    use std::fs;
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    fn run_cmd_timeout(program: &str, args: &[&str], timeout_ms: u64, inherit_stdin: bool) -> Option<String> {
+        let mut cmd = Command::new(program);
+        cmd.args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if inherit_stdin {
+            cmd.stdin(Stdio::inherit());
+        } else {
+            cmd.stdin(Stdio::null());
+        }
+        let mut child = cmd.spawn().ok()?;
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let mut out = String::new();
+                    if let Some(mut stdout) = child.stdout.take() {
+                        let _ = stdout.read_to_string(&mut out);
+                    }
+                    return if status.success() && !out.trim().is_empty() {
+                        Some(out)
+                    } else {
+                        None
+                    };
+                }
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return None;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+            }
+        }
+    }
+
+    pub fn os_name() -> Option<String> {
+        if let Ok(raw) = fs::read_to_string("/etc/os-release") {
+            for line in raw.lines() {
+                if let Some(val) = line.strip_prefix("PRETTY_NAME=") {
+                    let cleaned = val.trim().trim_matches('"').trim_matches('\'').trim();
+                    if !cleaned.is_empty() {
+                        return Some(cleaned.to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn desktop() -> Option<String> {
+        let de = env::var("XDG_CURRENT_DESKTOP")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| env::var("DESKTOP_SESSION").ok().filter(|s| !s.trim().is_empty()))
+            .or_else(|| env::var("XDG_SESSION_DESKTOP").ok().filter(|s| !s.trim().is_empty()));
+        let session = env::var("XDG_SESSION_TYPE")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                if env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
+                    Some("wayland".to_string())
+                } else if env::var_os("DISPLAY").is_some_and(|v| !v.is_empty()) {
+                    Some("x11".to_string())
+                } else {
+                    None
+                }
+            });
+        match (de, session) {
+            (Some(d), Some(s)) => Some(format!("{d} ({s})")),
+            (Some(d), None) => Some(d),
+            (None, Some(s)) => Some(s),
+            (None, None) => None,
+        }
+    }
+
+    pub fn gpu_name() -> Option<String> {
+        if let Some(out) = run_cmd_timeout("lspci", &["-mm"], 250, false) {
+            for line in out.lines() {
+                if line.contains("\"VGA compatible controller\"")
+                    || line.contains("\"3D controller\"")
+                    || line.contains("\"Display controller\"")
+                {
+                    let fields: Vec<&str> = line
+                        .split('"')
+                        .enumerate()
+                        .filter_map(|(i, s)| if i % 2 == 1 { Some(s) } else { None })
+                        .collect();
+                    if fields.len() >= 3 {
+                        let name = format!("{} {}", fields[1], fields[2]).trim().to_string();
+                        if !name.is_empty() {
+                            return Some(name);
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(entries) = fs::read_dir("/sys/class/drm") {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.starts_with("card") || name.contains('-') {
+                    continue;
+                }
+                let uevent_path = entry.path().join("device").join("uevent");
+                if let Ok(uevent) = fs::read_to_string(uevent_path) {
+                    let mut driver = None;
+                    let mut pci_id = None;
+                    for line in uevent.lines() {
+                        if let Some(v) = line.strip_prefix("DRIVER=") {
+                            driver = Some(v.trim().to_string());
+                        } else if let Some(v) = line.strip_prefix("PCI_ID=") {
+                            pci_id = Some(v.trim().to_string());
+                        }
+                    }
+                    if let Some(drv) = driver {
+                        return Some(match pci_id {
+                            Some(id) => format!("{drv} ({id})"),
+                            None => drv,
+                        });
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn resolution() -> Option<String> {
+        if let Ok(entries) = fs::read_dir("/sys/class/drm") {
+            for entry in entries.flatten() {
+                let status_path = entry.path().join("status");
+                let status = fs::read_to_string(status_path).unwrap_or_default();
+                if status.trim() == "connected" {
+                    let modes_path = entry.path().join("modes");
+                    if let Ok(modes) = fs::read_to_string(modes_path)
+                        && let Some(first) = modes.lines().find(|l| !l.trim().is_empty())
+                    {
+                        return Some(first.trim().to_string());
+                    }
+                }
+            }
+        }
+        if env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+            && let Some(out) = run_cmd_timeout("xrandr", &["--current"], 250, false)
+        {
+            for line in out.lines() {
+                if line.contains('*')
+                    && let Some(res) = line.split_whitespace().next()
+                {
+                    return Some(res.to_string());
+                }
+            }
+        }
+        None
+    }
+
+    pub fn battery() -> Option<String> {
+        let entries = fs::read_dir("/sys/class/power_supply").ok()?;
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("BAT") {
+                continue;
+            }
+            let cap = fs::read_to_string(entry.path().join("capacity")).ok()?;
+            let status = fs::read_to_string(entry.path().join("status"))
+                .unwrap_or_else(|_| "Unknown".to_string());
+            let pct = cap.trim();
+            if !pct.is_empty() {
+                return Some(format!("{pct}% ({})", status.trim()));
+            }
+        }
+        None
+    }
+
+    pub fn terminal_width() -> Option<usize> {
+        if let Some(cols) = env::var("COLUMNS")
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .filter(|&w| w > 0)
+        {
+            return Some(cols);
+        }
+        if let Some(out) = run_cmd_timeout("stty", &["size"], 150, true) {
+            let mut parts = out.split_whitespace();
+            let _rows = parts.next();
+            if let Some(cols) = parts.next().and_then(|c| c.parse::<usize>().ok())
+                && cols > 0
+            {
+                return Some(cols);
+            }
+        }
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn veil_data_dir() -> Option<PathBuf> {
+    env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Veil"))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn veil_data_dir() -> Option<PathBuf> {
+    env::var_os("XDG_CONFIG_HOME")
+        .filter(|d| !d.is_empty() && Path::new(d).is_absolute())
+        .map(|d| PathBuf::from(d).join("veil"))
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("veil")))
 }
 
 fn default_config_path() -> Option<PathBuf> {
-    env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Veil").join("veilfetch.json"))
+    veil_data_dir().map(|d| d.join("veilfetch.json"))
 }
 
 fn load_config(path_override: Option<PathBuf>) -> VeilfetchConfig {
@@ -259,6 +472,7 @@ fn count_dirs(path: PathBuf) -> usize {
         .count()
 }
 
+#[cfg(target_os = "windows")]
 fn detect_packages() -> Option<String> {
     let mut parts = Vec::new();
     if let Some(profile) = env::var_os("USERPROFILE") {
@@ -282,6 +496,54 @@ fn detect_packages() -> Option<String> {
         let choco = count_dirs(PathBuf::from(pd).join("chocolatey").join("lib"));
         if choco > 0 {
             parts.push(format!("{choco} (choco)"));
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(", "))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn detect_packages() -> Option<String> {
+    let mut parts = Vec::new();
+    if let Ok(status) = fs::read_to_string("/var/lib/dpkg/status") {
+        let dpkg = status
+            .lines()
+            .filter(|l| *l == "Status: install ok installed")
+            .count();
+        if dpkg > 0 {
+            parts.push(format!("{dpkg} (dpkg)"));
+        }
+    }
+    let pacman = count_dirs(PathBuf::from("/var/lib/pacman/local"));
+    if pacman > 0 {
+        parts.push(format!("{pacman} (pacman)"));
+    }
+    let mut flatpak = count_dirs(PathBuf::from("/var/lib/flatpak/app"));
+    if let Some(home) = env::var_os("HOME") {
+        flatpak += count_dirs(
+            PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("flatpak")
+                .join("app"),
+        );
+    }
+    if flatpak > 0 {
+        parts.push(format!("{flatpak} (flatpak)"));
+    }
+    if let Ok(entries) = fs::read_dir("/snap") {
+        let snap = entries
+            .flatten()
+            .filter(|e| {
+                let name = e.file_name();
+                name != "bin" && name != "README" && e.file_type().map(|t| t.is_dir()).unwrap_or(false)
+            })
+            .count();
+        if snap > 0 {
+            parts.push(format!("{snap} (snap)"));
         }
     }
     if parts.is_empty() {
@@ -350,7 +612,7 @@ fn strip_ansi(s: &str) -> String {
 }
 
 fn has_custom_logo_png() -> bool {
-    let Some(path) = env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Veil").join("logo.png")) else {
+    let Some(path) = veil_data_dir().map(|d| d.join("logo.png")) else {
         return false;
     };
     fs::metadata(path)
@@ -359,7 +621,7 @@ fn has_custom_logo_png() -> bool {
 }
 
 fn load_custom_logo(no_color: bool) -> Option<Vec<(String, usize)>> {
-    let path = env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Veil").join("logo.ansi"))?;
+    let path = veil_data_dir().map(|d| d.join("logo.ansi"))?;
     let meta = fs::metadata(&path).ok()?;
     if meta.len() == 0 || meta.len() > 200 * 1024 {
         return None;
@@ -402,6 +664,20 @@ fn logo_lines(name: &str) -> Vec<&'static str> {
             "  ████████  ████████  ",
             "  ████████  ████████  ",
         ],
+        "debian" => vec![
+            r#"       _,met$$$$$gg.          "#,
+            r#"    ,g$$$$$$$$$$$$$$$P.       "#,
+            r#"  ,g$$P"     """Y$$.".        "#,
+            r#" ,$$P'              `$$$.     "#,
+            r#"',$$P       ,ggs.     `$$b:   "#,
+            r#"`d$$'     ,$P"'   .    $$$    "#,
+            r#" $$P      d$'     ,    $$P    "#,
+            r#" $$:      $$.   -    ,d$$'    "#,
+            r#" $$;      Y$b._   _,d$P'      "#,
+            r#" Y$$.    `.`"Y$$$$P"'         "#,
+            r#" `$$b      "-.__              "#,
+            r#"  `Y$$                        "#,
+        ],
         _ => vec![
             r"  ██╗   ██╗███████╗██╗██╗      ",
             r"  ██║   ██║██╔════╝██║██║      ",
@@ -421,6 +697,7 @@ fn key_label(module: &str, style: &str) -> String {
         "uptime" => ("󰥔", "Uptime"),
         "packages" => ("󰏖", "Packages"),
         "shell" => ("", "Shell"),
+        "desktop" => ("󰍹", "DE/WM"),
         "terminal" => ("", "Terminal"),
         "theme" => ("󰏘", "Theme"),
         "font" => ("󰛖", "Font"),
@@ -444,7 +721,7 @@ fn print_help() {
     println!("veilfetch {} - fast built-in system info for Veil", env!("CARGO_PKG_VERSION"));
     println!("Usage: veilfetch [OPTIONS]");
     println!("  --config <file>   Use a custom veilfetch JSON config");
-    println!("  --logo <name>     veil | windows | small | none");
+    println!("  --logo <name>     veil | debian | windows | small | none");
     println!("  --no-logo         Hide logo");
     println!("  --help            Show this help");
 }
@@ -516,8 +793,15 @@ fn main() {
     sys.refresh_memory();
 
     let mut info_lines: Vec<String> = Vec::new();
-    let user = env::var("USERNAME").unwrap_or_else(|_| "user".to_string());
-    let host = System::host_name().unwrap_or_else(|| "windows".to_string());
+    let user = env::var("USERNAME")
+        .or_else(|_| env::var("USER"))
+        .or_else(|_| env::var("LOGNAME"))
+        .unwrap_or_else(|_| "user".to_string());
+    #[cfg(target_os = "windows")]
+    let host_fallback = "windows";
+    #[cfg(not(target_os = "windows"))]
+    let host_fallback = "linux";
+    let host = System::host_name().unwrap_or_else(|| host_fallback.to_string());
     info_lines.push(format!(
         "{}{}{}{}@{}{}{}{}{}",
         bold(no_color),
@@ -533,7 +817,7 @@ fn main() {
     info_lines.push(format!(
         "{}{}{}",
         rgb(dim, no_color),
-        "-".repeat(user.len() + host.len() + 1),
+        "-".repeat(user.chars().count() + host.chars().count() + 1),
         reset(no_color)
     ));
 
@@ -553,7 +837,16 @@ fn main() {
             continue;
         }
         let val: Option<String> = match m.as_str() {
-            "os" => System::long_os_version(),
+            "os" => {
+                #[cfg(not(target_os = "windows"))]
+                {
+                    win::os_name().or_else(System::long_os_version)
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    System::long_os_version()
+                }
+            }
             "host" => System::host_name(),
             "kernel" => System::kernel_version(),
             "uptime" => Some(fmt_uptime(System::uptime())),
@@ -561,7 +854,28 @@ fn main() {
             "shell" => env::var("VEIL_SHELL")
                 .ok()
                 .filter(|s| !s.is_empty())
-                .or_else(|| env::var("COMSPEC").ok()),
+                .or_else(|| env::var("COMSPEC").ok().filter(|s| !s.is_empty()))
+                .or_else(|| {
+                    env::var("SHELL")
+                        .ok()
+                        .filter(|s| !s.is_empty())
+                        .map(|s| {
+                            Path::new(&s)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or(s)
+                        })
+                }),
+            "desktop" => {
+                #[cfg(not(target_os = "windows"))]
+                {
+                    win::desktop()
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    None
+                }
+            }
             "terminal" => Some(format!("Veil {}", env!("CARGO_PKG_VERSION"))),
             "theme" => cfg.theme.name.clone(),
             "font" => cfg.font.clone(),
@@ -584,7 +898,17 @@ fn main() {
                 let list = disks.get_or_insert_with(Disks::new_with_refreshed_list);
                 let d = list
                     .iter()
-                    .find(|d| d.mount_point().to_string_lossy().starts_with("C:"))
+                    .find(|d| {
+                        let mp = d.mount_point().to_string_lossy();
+                        #[cfg(target_os = "windows")]
+                        {
+                            mp.starts_with("C:")
+                        }
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            mp == "/"
+                        }
+                    })
                     .or_else(|| list.first());
                 d.and_then(|disk| {
                     let total = disk.total_space();

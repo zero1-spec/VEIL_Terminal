@@ -133,21 +133,44 @@ pub async fn list_shells() -> Result<Vec<ShellInfo>, String> {
 #[cfg(not(target_os = "windows"))]
 #[tauri::command]
 pub async fn list_shells() -> Result<Vec<ShellInfo>, String> {
-    use std::path::Path;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
 
     let mut shells: Vec<ShellInfo> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+
+    let is_exec = |p: &Path| {
+        std::fs::metadata(p)
+            .map(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+            .unwrap_or(false)
+    };
+
+    let friendly_name = |id: &str| match id {
+        "bash" => "Bash",
+        "zsh" => "Zsh",
+        "fish" => "Fish",
+        "dash" => "Dash",
+        "sh" => "POSIX sh",
+        "pwsh" => "PowerShell 7",
+        other => other,
+    };
 
     let mut push_if_exists = |id: &str, name: &str, program: &str, args: Vec<String>| {
-        if Path::new(program).exists() && !seen.iter().any(|p| p == program) {
-            seen.push(program.to_string());
-            shells.push(ShellInfo {
-                id: id.to_string(),
-                name: name.to_string(),
-                program: program.to_string(),
-                args,
-            });
+        let p = Path::new(program);
+        if !is_exec(p) {
+            return;
         }
+        let canon = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        if seen.iter().any(|s| s == &canon) {
+            return;
+        }
+        seen.push(canon);
+        shells.push(ShellInfo {
+            id: id.to_string(),
+            name: name.to_string(),
+            program: program.to_string(),
+            args,
+        });
     };
 
     if let Ok(default_shell) = std::env::var("SHELL")
@@ -157,18 +180,25 @@ pub async fn list_shells() -> Result<Vec<ShellInfo>, String> {
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("shell");
-        push_if_exists(stem, stem, &default_shell, Vec::new());
+        push_if_exists(stem, friendly_name(stem), &default_shell, Vec::new());
     }
 
-    for (id, name, candidates) in [
-        ("bash", "Bash", ["/bin/bash", "/usr/bin/bash"]),
-        ("zsh", "Zsh", ["/bin/zsh", "/usr/bin/zsh"]),
-        ("fish", "Fish", ["/usr/bin/fish", "/bin/fish"]),
-        ("sh", "POSIX sh", ["/bin/sh", "/usr/bin/sh"]),
+    for (id, name, candidates, args) in [
+        ("bash", "Bash", ["/usr/bin/bash", "/bin/bash", "/usr/local/bin/bash"], vec![]),
+        ("zsh", "Zsh", ["/usr/bin/zsh", "/bin/zsh", "/usr/local/bin/zsh"], vec![]),
+        ("fish", "Fish", ["/usr/bin/fish", "/bin/fish", "/usr/local/bin/fish"], vec![]),
+        ("dash", "Dash", ["/usr/bin/dash", "/bin/dash", "/usr/local/bin/dash"], vec![]),
+        ("sh", "POSIX sh", ["/usr/bin/sh", "/bin/sh", "/usr/local/bin/sh"], vec![]),
+        (
+            "pwsh",
+            "PowerShell 7",
+            ["/usr/bin/pwsh", "/usr/local/bin/pwsh", "/snap/bin/pwsh"],
+            vec!["-NoLogo".to_string()],
+        ),
     ] {
         for cand in candidates {
-            if Path::new(cand).exists() {
-                push_if_exists(id, name, cand, Vec::new());
+            if is_exec(Path::new(cand)) {
+                push_if_exists(id, name, cand, args.clone());
                 break;
             }
         }

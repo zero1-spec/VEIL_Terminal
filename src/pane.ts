@@ -34,6 +34,31 @@ export function setPaneHooks(hooks: PaneHooks): void {
   paneHooks = hooks;
 }
 
+function copyText(text: string): void {
+  const fallback = () => {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    } catch (err) {
+      console.warn("clipboard copy fallback failed:", err);
+    }
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).catch(() => fallback());
+  } else {
+    fallback();
+  }
+}
+
 export function createPane(parent: HTMLElement): Pane {
   const id = `pane-${++paneCounter}`;
   const container = document.createElement("div");
@@ -66,7 +91,7 @@ export function createPane(parent: HTMLElement): Pane {
   }
 
   const term = new Terminal({
-    fontFamily: '"JetBrainsMono Nerd Font", "JetBrains Mono", "Cascadia Mono", Consolas, monospace',
+    fontFamily: '"JetBrainsMono Nerd Font", "JetBrains Mono", "Cascadia Mono", Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace',
     fontSize,
     cursorStyle,
     cursorBlink,
@@ -229,9 +254,7 @@ export function createPane(parent: HTMLElement): Pane {
       if (event.shiftKey || term.hasSelection()) {
         event.preventDefault();
         if (event.type === "keydown" && !event.repeat && term.hasSelection()) {
-          navigator.clipboard?.writeText(term.getSelection()).catch((err) => {
-            console.warn("clipboard copy unavailable:", err);
-          });
+          copyText(term.getSelection());
           if (!event.shiftKey) term.clearSelection();
         }
         return false;
@@ -239,15 +262,18 @@ export function createPane(parent: HTMLElement): Pane {
       return true;
     }
 
-    // Clipboard: Ctrl+V / Ctrl+Shift+V pastes once (preventDefault stops native browser paste event).
+    // Clipboard: Ctrl+V lets WebKitGTK fire a trusted native paste event (works on Wayland/X11
+    // where navigator.clipboard.readText() may be blocked); Ctrl+Shift+V reads via Clipboard API.
     if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "KeyV") {
-      event.preventDefault();
-      if (event.type === "keydown" && !event.repeat) {
-        navigator.clipboard?.readText().then((text) => {
-          if (text) term.paste(text);
-        }).catch((err) => {
-          console.warn("clipboard paste unavailable:", err);
-        });
+      if (event.shiftKey) {
+        event.preventDefault();
+        if (event.type === "keydown" && !event.repeat) {
+          navigator.clipboard?.readText().then((text) => {
+            if (text) term.paste(text);
+          }).catch((err) => {
+            console.warn("clipboard paste unavailable:", err);
+          });
+        }
       }
       return false;
     }

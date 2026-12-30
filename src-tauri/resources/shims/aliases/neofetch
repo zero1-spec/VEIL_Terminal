@@ -1,2 +1,5 @@
 #!/bin/sh
+if command -v veilfetch >/dev/null 2>&1; then
+  exec veilfetch "$@"
+fi
 exec veilfetch.exe "$@"

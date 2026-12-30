@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Categories=System;TerminalEmulator;Utility;
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}}{{exec_arg}}
+Icon={{icon}}
+Name={{name}}
+GenericName=Terminal Emulator
+Terminal=false
+StartupNotify=true
+StartupWMClass=veil
+Keywords=shell;prompt;command;commandline;terminal;pty;tiling;

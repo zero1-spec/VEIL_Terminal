@@ -124,22 +124,64 @@ pub fn audio_start(app: AppHandle, state: State<'_, AudioState>) -> Result<(), S
 
     let join = std::thread::spawn(move || {
         let host = cpal::default_host();
-        let device = match host.default_output_device() {
-            Some(d) => d,
-            None => {
-                let _ = ready_tx.send(Err("No default output audio device found".to_string()));
-                return;
-            }
+        #[cfg(target_os = "windows")]
+        let (device, supported) = {
+            let device = match host.default_output_device() {
+                Some(d) => d,
+                None => {
+                    let _ = ready_tx.send(Err("No default output audio device found".to_string()));
+                    return;
+                }
+            };
+            let supported = match device.default_output_config() {
+                Ok(c) => c,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(format!("Audio config error: {e}")));
+                    return;
+                }
+            };
+            (device, supported)
         };
-        let supported = match device.default_output_config() {
-            Ok(c) => c,
-            Err(e) => {
-                let _ = ready_tx.send(Err(format!("Audio config error: {e}")));
-                return;
-            }
+
+        #[cfg(not(target_os = "windows"))]
+        let (device, supported) = {
+            let preferred = host.input_devices().ok().and_then(|devs| {
+                let list: Vec<_> = devs.collect();
+                for needle in ["monitor", "loopback", "pipewire", "pulse", "default"] {
+                    if let Some(d) = list.iter().find(|d| {
+                        d.name()
+                            .map(|n| n.to_ascii_lowercase().contains(needle))
+                            .unwrap_or(false)
+                    }) {
+                        return Some(d.clone());
+                    }
+                }
+                list.into_iter().next()
+            });
+            let device = match preferred.or_else(|| host.default_input_device()) {
+                Some(d) => d,
+                None => {
+                    let _ = ready_tx.send(Err(
+                        "No audio capture/monitor device found (check PipeWire/PulseAudio/ALSA)".to_string(),
+                    ));
+                    return;
+                }
+            };
+            let supported = match device.default_input_config() {
+                Ok(c) => c,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(format!("Audio input config error: {e}")));
+                    return;
+                }
+            };
+            (device, supported)
         };
 
         let sample_rate = supported.sample_rate().0 as f32;
+        if sample_rate <= 0.0 || !sample_rate.is_finite() {
+            let _ = ready_tx.send(Err("Invalid audio sample rate reported by device".to_string()));
+            return;
+        }
         let channels = supported.channels().max(1) as usize;
         let sample_format = supported.sample_format();
         let config: cpal::StreamConfig = supported.into();

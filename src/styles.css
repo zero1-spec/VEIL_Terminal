@@ -71,7 +71,7 @@ body {
 }
 
 body {
-  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", "Cascadia Mono", Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
   font-size: 14px;
   color: var(--fg);
   color-scheme: dark;
