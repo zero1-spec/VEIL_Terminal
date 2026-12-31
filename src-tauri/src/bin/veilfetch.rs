@@ -1,3 +1,4 @@
+#[path = "../veilfetch_mod/mod.rs"]
 mod veilfetch_mod;
 
 use std::env;
