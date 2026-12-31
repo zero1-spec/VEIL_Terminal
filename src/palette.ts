@@ -88,6 +88,11 @@ function renderRows(query: string): void {
       row.appendChild(hint);
     }
 
+    row.addEventListener("mouseenter", () => {
+      const idx = rows.findIndex((r) => r.el === row);
+      if (idx !== -1 && idx !== selected) setSelected(idx);
+    });
+
     row.addEventListener("click", () => {
       closePalette();
       requestAnimationFrame(() => {
@@ -153,8 +158,12 @@ export function togglePalette(): void {
   backdrop.style.pointerEvents = "auto";
 
   const box = document.createElement("div");
-  box.style.margin = "12vh auto 0 auto";
-  box.style.width = "min(520px, 90vw)";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", "Command palette");
+  box.style.margin = "min(12vh, 80px) auto 0 auto";
+  box.style.width = "min(520px, calc(100vw - 24px))";
+  box.style.maxHeight = "calc(100vh - 104px)";
   box.style.boxSizing = "border-box";
   box.style.flex = "none";
   box.style.borderRadius = "12px";

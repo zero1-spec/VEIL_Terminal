@@ -36,15 +36,48 @@ export const THEME_ORDER: string[] = [
   "rose-pine",
 ];
 const STORAGE_KEY = "veil:theme";
+const ACCENT_STORAGE_KEY = "veil:customAccent";
 
 let currentTheme: Theme = catppuccin as Theme;
+let customAccent: string | null = null;
+
+function isHexColor(v: string | null | undefined): v is string {
+  return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v.trim());
+}
+
+export function hexToRgb(
+  hex: string | null | undefined,
+  fallback: [number, number, number] = [180, 190, 254]
+): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex ?? "").trim());
+  if (!m) return fallback;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+export function getCustomAccent(): string | null {
+  return customAccent;
+}
+
+export function setCustomAccent(hex: string | null): void {
+  customAccent = isHexColor(hex) ? hex.trim() : null;
+  try {
+    if (customAccent) localStorage.setItem(ACCENT_STORAGE_KEY, customAccent);
+    else localStorage.removeItem(ACCENT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+  applyCssVariables(currentTheme.name);
+}
 
 export function getCurrentTheme(): string {
   return currentTheme.name;
 }
 
 export function getTheme(name: string): Theme | undefined {
-  return THEMES.find((t) => t.name === name);
+  const base = THEMES.find((t) => t.name === name);
+  if (!base) return undefined;
+  return customAccent ? { ...base, accent: customAccent } : base;
 }
 
 export function buildXtermTheme(theme: Theme) {
@@ -93,9 +126,14 @@ export function applyCssVariables(name: string): void {
 }
 
 export function applyTheme(name: string): void {
-  applyCssVariables(name);
-  currentTheme = getTheme(name) ?? catppuccin as Theme;
-  localStorage.setItem(STORAGE_KEY, currentTheme.name);
+  const resolved = THEMES.find((t) => t.name === name) ?? (catppuccin as Theme);
+  currentTheme = resolved;
+  applyCssVariables(resolved.name);
+  try {
+    localStorage.setItem(STORAGE_KEY, currentTheme.name);
+  } catch {
+    // Ignore storage errors.
+  }
 }
 
 export function cycleTheme(): string {
@@ -107,7 +145,18 @@ export function cycleTheme(): string {
 }
 
 export function initTheme(): string {
-  const saved = localStorage.getItem(STORAGE_KEY);
+  try {
+    const savedAccent = localStorage.getItem(ACCENT_STORAGE_KEY);
+    customAccent = isHexColor(savedAccent) ? savedAccent.trim() : null;
+  } catch {
+    customAccent = null;
+  }
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    saved = null;
+  }
   const name = saved && THEME_ORDER.includes(saved) ? saved : "catppuccin";
   applyTheme(name);
   return name;

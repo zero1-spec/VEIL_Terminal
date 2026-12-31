@@ -17,8 +17,8 @@ A fast, frameless, keyboard-driven tiling terminal for Windows 10 & 11.
 </div>
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="Veil terminal with tmux-style status bar" width="48%">
-  <img src="docs/tilt-veil.png" alt="Veil tiling split panes" width="48%">
+  <img src="docs/screenshot.webp" alt="Veil terminal with tmux-style status bar" width="48%">
+  <img src="docs/tilt-veil.webp" alt="Veil tiling split panes" width="48%">
 </p>
 
 ## Why Veil
@@ -245,7 +245,7 @@ veil/
 - **WSL tabs:** Built-in tools (`veilfetch`, `veilclock`, `veilwave`, `veiltop`) and Windows `fastfetch` shims are not supported inside WSL tabs in v0.2.
 - **Exclusive-mode audio:** `veilwave` cannot capture audio from apps using exclusive-mode WASAPI.
 - **Custom image logos *(experimental)*:** Render only inside Veil (`VEIL_TERM=1`), fall back to the built-in `veil` logo when piped or narrow; users are responsible for the copyright of any image they select.
-- **Verification & Roadmap:** See [TEST.md](TEST.md) and [BUGS.md](BUGS.md) for remaining GUI/installed-release checks. Planned: full GUI verification pass for experimental items, installer artwork, and signed releases.
+- **Verification & Roadmap:** See [docs/TEST.md](docs/TEST.md) and [docs/BUGS.md](docs/BUGS.md) for remaining GUI/installed-release checks. Planned: full GUI verification pass for experimental items, installer artwork, and signed releases.
 
 ## Contributing
 

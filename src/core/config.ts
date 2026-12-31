@@ -2,7 +2,7 @@
 // Persists in localStorage in browser mode and exposes a clean storage hook
 // so Tauri on Linux can map directly to ~/.config/veil/veil.conf.
 
-import { THEME_ORDER } from "./themes";
+import { THEME_ORDER } from "../themes";
 
 export type CursorStyleConfig = "block" | "bar" | "underline";
 

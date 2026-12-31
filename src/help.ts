@@ -148,8 +148,12 @@ export function toggleHelp(): void {
   backdrop.style.pointerEvents = "auto";
 
   const box = buildContent();
-  box.style.maxWidth = "560px";
-  box.style.maxHeight = "80vh";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.setAttribute("aria-label", "Veil keyboard shortcuts");
+  box.style.width = "min(560px, calc(100vw - 24px))";
+  box.style.maxHeight = "calc(100vh - 32px)";
+  box.style.boxSizing = "border-box";
 
   backdrop.appendChild(box);
   document.body.appendChild(backdrop);
@@ -168,6 +172,7 @@ export function toggleHelp(): void {
   });
 
   const handler = (e: KeyboardEvent) => {
+    if (e.type !== "keydown") return;
     if (e.code === "Escape" || e.code === "F1") {
       e.preventDefault();
       e.stopPropagation();
@@ -185,6 +190,10 @@ export function toggleHelp(): void {
 export function closeHelp(): void {
   if (!overlay) return;
   const close = (overlay as unknown as { __close?: () => void }).__close;
-  if (close) close();
-  overlay = null;
+  if (close) {
+    close();
+  } else {
+    overlay.remove();
+    overlay = null;
+  }
 }

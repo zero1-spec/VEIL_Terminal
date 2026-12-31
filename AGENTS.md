@@ -1,6 +1,6 @@
 # Veil agent rules
 
-You are building Veil, a Windows 11 terminal emulator. Follow VEIL_SPEC.md in the project root.
+You are building Veil, a Windows 11 terminal emulator. Follow docs/VEIL_SPEC.md.
 
 Rules:
 1. Work on ONE phase at a time. Never start the next phase unless I say so.

@@ -47,7 +47,7 @@ export function openShellPicker(
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    zIndex: "100",
+    zIndex: "9400",
     background: "color-mix(in srgb, var(--bg) 45%, transparent)",
   });
 
@@ -69,7 +69,7 @@ export function openShellPicker(
     color: "var(--fg)",
     fontFamily: '"JetBrains Mono", monospace',
     fontSize: "13px",
-    zIndex: "101",
+    zIndex: "9401",
   });
 
   const title = document.createElement("div");
@@ -128,11 +128,11 @@ export function openShellPicker(
   activeOnClose = callbacks.onClose ?? null;
 
   keydownHandler = (event: KeyboardEvent) => {
-    if (!pickerEl) return;
+    if (!pickerEl || event.type !== "keydown") return;
     event.preventDefault();
     event.stopPropagation();
 
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !event.repeat) {
       closeShellPicker();
       return;
     }

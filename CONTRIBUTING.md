@@ -28,6 +28,6 @@ Thanks for helping improve Veil!
 
 ## Reporting bugs
 
-- Check `BUGS.md` and `TEST.md` first.
+- Check `docs/BUGS.md` and `docs/TEST.md` first.
 - Include your Windows version/build, active shell (PowerShell, CMD, Git Bash, or WSL), and steps to reproduce.
-- If a check in `TEST.md` fails, include the line number and what you observed.
+- If a check in `docs/TEST.md` fails, include the line number and what you observed.
