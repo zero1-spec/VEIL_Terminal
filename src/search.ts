@@ -35,20 +35,78 @@ function findMatches(pane: Pane, query: string): Match[] {
   if (!query) return [];
   const q = query.toLowerCase();
   const buf = pane.term.buffer.active;
+  const cols = Math.max(1, pane.term.cols);
+  const reusableCell = buf.getNullCell();
   const out: Match[] = [];
-  for (let row = 0; row < buf.length; row++) {
-    const line = buf.getLine(row);
-    if (!line) continue;
-    const text = line.translateToString(true);
-    const lower = text.toLowerCase();
+
+  let row = 0;
+  while (row < buf.length && out.length < MAX_MATCHES) {
+    const startRow = row;
+    let endRow = row;
+    while (endRow + 1 < buf.length && buf.getLine(endRow + 1)?.isWrapped) {
+      endRow++;
+    }
+    row = endRow + 1;
+
+    // Fast path: skip exact cell-mapping pass on logical lines with no match.
+    let rawJoined = "";
+    for (let r = startRow; r <= endRow; r++) {
+      const line = buf.getLine(r);
+      if (!line) continue;
+      rawJoined += line.translateToString(r === endRow);
+    }
+    if (!rawJoined.toLowerCase().includes(q)) continue;
+
+    // Build folded string paired with exact buffer cell coordinates for each UTF-16 code unit.
+    let folded = "";
+    const unitRow: number[] = [];
+    const unitCol: number[] = [];
+    const unitEndCol: number[] = [];
+    const unitEndRow: number[] = [];
+
+    for (let r = startRow; r <= endRow; r++) {
+      const line = buf.getLine(r);
+      if (!line) continue;
+      const maxCol = r === endRow
+        ? line.translateToString(true).length > 0 ? line.length : 0
+        : line.length;
+      for (let c = 0; c < maxCol; ) {
+        const cell = line.getCell(c, reusableCell);
+        if (!cell) break;
+        const w = cell.getWidth();
+        if (w === 0) {
+          c++;
+          continue;
+        }
+        const rawCh = cell.getChars();
+        const ch = rawCh.length === 0 ? " " : rawCh;
+        const f = ch.toLowerCase();
+        folded += f;
+        for (let k = 0; k < f.length; k++) {
+          unitRow.push(r);
+          unitCol.push(c);
+          unitEndRow.push(r);
+          unitEndCol.push(c + w);
+        }
+        c += w;
+      }
+    }
+
     let start = 0;
     while (out.length < MAX_MATCHES) {
-      const col = lower.indexOf(q, start);
-      if (col === -1) break;
-      out.push({ row, col, len: query.length });
-      start = col + Math.max(1, query.length);
+      const idx = folded.indexOf(q, start);
+      if (idx === -1) break;
+      const last = idx + q.length - 1;
+      if (idx < unitRow.length && last < unitEndCol.length) {
+        const mRow = unitRow[idx];
+        const mCol = unitCol[idx];
+        const eRow = unitEndRow[last];
+        const eCol = unitEndCol[last];
+        const cellLen = Math.max(1, (eRow - mRow) * cols + (eCol - mCol));
+        out.push({ row: mRow, col: mCol, len: cellLen });
+      }
+      start = idx + Math.max(1, q.length);
     }
-    if (out.length >= MAX_MATCHES) break;
   }
   return out;
 }

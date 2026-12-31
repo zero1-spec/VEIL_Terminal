@@ -1,12 +1,64 @@
 // Shell detection (spec section 4): PowerShell, CMD, Git Bash, WSL distros on Windows; POSIX shells on Unix.
 #[cfg(target_os = "windows")]
+use std::io::Read;
+#[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
-use std::process::Command;
+use std::process::{Command, Stdio};
+#[cfg(target_os = "windows")]
+use std::sync::mpsc;
+#[cfg(target_os = "windows")]
+use std::time::{Duration, Instant};
 use serde::Serialize;
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+#[cfg(target_os = "windows")]
+fn run_cmd_stdout_timeout(program: &str, args: &[&str], timeout_ms: u64) -> Option<Vec<u8>> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .stdin(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .ok()?;
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    if let Some(mut stdout) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = stdout.by_ref().take(256 * 1024).read_to_end(&mut buf);
+            let _ = tx.send(buf);
+        });
+    } else {
+        let _ = tx.send(Vec::new());
+    }
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
+                }
+                return rx.recv_timeout(Duration::from_millis(200)).ok();
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
 
 #[derive(Serialize, Clone)]
 pub struct ShellInfo {
@@ -18,13 +70,7 @@ pub struct ShellInfo {
 
 #[cfg(target_os = "windows")]
 fn pwsh_available() -> bool {
-    if Command::new("where")
-        .arg("pwsh.exe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-    {
+    if run_cmd_stdout_timeout("where", &["pwsh.exe"], 2000).is_some() {
         return true;
     }
     std::path::Path::new(r"C:\Program Files\PowerShell\7\pwsh.exe").exists()
@@ -45,21 +91,12 @@ fn find_git_bash() -> Option<String> {
 
 #[cfg(target_os = "windows")]
 fn list_wsl_distros() -> Vec<String> {
-    let output = match Command::new("wsl.exe")
-        .arg("-l")
-        .arg("-q")
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    {
-        Ok(o) => o,
-        Err(_) => return Vec::new(),
-    };
-    if !output.status.success() {
+    let Some(stdout) = run_cmd_stdout_timeout("wsl.exe", &["-l", "-q"], 2500) else {
         return Vec::new();
-    }
+    };
 
     // wsl.exe -l -q output is UTF-16LE. Decode it properly.
-    let (chunks, _) = output.stdout.as_chunks::<2>();
+    let (chunks, _) = stdout.as_chunks::<2>();
     let utf16: Vec<u16> = chunks
         .iter()
         .map(|&c| u16::from_le_bytes(c))

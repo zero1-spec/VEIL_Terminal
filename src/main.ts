@@ -17,6 +17,30 @@ import { openSearch, isSearchOpen, setSearchHooks } from "./search";
 import { openVeilClock } from "./tools/veilclock";
 import { openVeilWave } from "./tools/veilwave";
 import { openVeilTop } from "./tools/veiltop";
+import { openVeilMatrix } from "./tools/veilmatrix";
+import { openVeilCat, consumeCatPayload } from "./tools/veilcat";
+import { openVeilDiff, consumeDiffPayload } from "./tools/veildiff";
+import {
+  openStickers,
+  isStickersOpen,
+  setStickersOnClose,
+  setStickerHooks,
+} from "./ui/stickers";
+import {
+  openConfigEditor,
+  isConfigEditorOpen,
+  setConfigEditorCallbacks,
+} from "./ui/config-editor";
+import {
+  loadVeilConfig,
+  parseVeilConf,
+  saveVeilConfig,
+  resetVeilConfig,
+  serializeVeilConf,
+  downloadVeilConf,
+  applyVeilConfigVars,
+  type VeilConfig,
+} from "./core/config";
 import { loadImageFile, convertImageToLogo, convertImageToPng } from "./logo";
 import { handleTabShortcut, setTabActions } from "./tabs";
 import { toggleHelp, isHelpOpen, setHelpOnClose } from "./help";
@@ -272,6 +296,16 @@ function launchToolInPane(pane: Pane, tool: string): void {
     activeTools.set(pane.id, openVeilWave(pane.container, () => loadSettings().motion, onClose));
   } else if (tool === "veiltop") {
     activeTools.set(pane.id, openVeilTop(pane.container, onClose));
+  } else if (tool === "veilmatrix") {
+    activeTools.set(pane.id, openVeilMatrix(pane.container, () => loadSettings().motion, onClose));
+  } else if (tool === "veilcat") {
+    activeTools.set(pane.id, openVeilCat(pane.container, consumeCatPayload(), onClose));
+  } else if (tool === "veildiff") {
+    activeTools.set(pane.id, openVeilDiff(pane.container, consumeDiffPayload(), onClose));
+  } else if (tool === "stickers") {
+    openStickers();
+  } else if (tool === "config-editor") {
+    openConfigEditor();
   } else {
     pane.term.write(`\r\n\x1b[31m[veil] unknown launcher target: ${tool}\x1b[0m\r\n`);
   }
@@ -444,11 +478,18 @@ setTabActions({
     if (tabs[index]) switchToTab(tabs[index]);
   },
   pickerOpen: () =>
-    shellPicker !== null || isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen(),
+    shellPicker !== null ||
+    isHelpOpen() ||
+    isPaletteOpen() ||
+    isSettingsOpen() ||
+    isSearchOpen() ||
+    isStickersOpen() ||
+    isConfigEditorOpen(),
 });
 setHelpOnClose(() => focusActive());
 setPaletteOnClose(() => focusActive());
 setSettingsOnClose(() => focusActive());
+setStickersOnClose(() => focusActive());
 setPaletteCommands(() => {
   const shellCmds = shells.map((shell) => ({
     id: `shell.new.${shell.id}`,
@@ -476,6 +517,11 @@ setPaletteCommands(() => {
     { id: "tool.veilclock", title: "veilclock (Clock / Timer / Stopwatch)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilclock"); } },
     { id: "tool.veilwave", title: "veilwave (Audio Visualizer)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilwave"); } },
     { id: "tool.veiltop", title: "veiltop (System Monitor)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veiltop"); } },
+    { id: "tool.veilmatrix", title: "veilmatrix (Digital Rain)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilmatrix"); } },
+    { id: "tool.veilcat", title: "veilcat (Image / Sticker Viewer)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilcat"); } },
+    { id: "tool.veildiff", title: "veildiff (Diff Viewer)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veildiff"); } },
+    { id: "tool.stickers", title: "Sticker Gallery (veilfetch)", hint: "tool", run: () => openStickers() },
+    { id: "config.editor", title: "Edit veil.conf", hint: "config", run: () => openConfigEditor() },
     { id: "search.scrollback", title: "Search scrollback", hint: "Ctrl+Shift+H", run: () => openSearch() },
     { id: "help.show", title: "Show help", hint: "F1", run: () => toggleHelp() },
     { id: "settings.open", title: "Open settings", hint: "Ctrl+,", run: () => toggleSettings() },
@@ -919,7 +965,14 @@ window.addEventListener(
       toggleSettings();
       return;
     }
-    if (isHelpOpen() || isPaletteOpen() || isSettingsOpen() || isSearchOpen()) return;
+    if (
+      isHelpOpen() ||
+      isPaletteOpen() ||
+      isSettingsOpen() ||
+      isSearchOpen() ||
+      isStickersOpen() ||
+      isConfigEditorOpen()
+    ) return;
     if (!isAppShortcut(event)) return;
     event.preventDefault();
     if (event.type !== "keydown" || event.repeat) return;
@@ -1288,11 +1341,62 @@ document.fonts.ready.then(async () => {
       set: (name) => applyThemeByName(name),
     });
 
+    const applyLiveVeilConfig = (cfg: VeilConfig): void => {
+      applyVeilConfigVars(cfg);
+      applyThemeByName(cfg.theme);
+      tabs.forEach((t) => {
+        t.panes.forEach((p) => {
+          p.term.options.fontSize = cfg.font_size;
+          p.term.options.cursorStyle = cfg.cursor_style;
+          p.term.options.cursorBlink = cfg.cursor_blink;
+        });
+      });
+      requestAnimationFrame(() => {
+        tabs.forEach((t) => {
+          t.panes.forEach((p) => {
+            if (!p.opened || p.container.clientWidth === 0 || p.container.clientHeight === 0) return;
+            p.fit();
+            if (p.ptyId !== null) {
+              invoke("pty_resize", { id: p.ptyId, cols: p.term.cols, rows: p.term.rows }).catch(console.error);
+            }
+          });
+        });
+      });
+    };
+
+    setStickerHooks({
+      onPreviewFetch: () => {
+        const p = getActivePane();
+        if (p?.ptyId) {
+          invoke("pty_write", { id: p.ptyId, data: "veilfetch\r" }).catch(console.error);
+        }
+      },
+    });
+
+    setConfigEditorCallbacks({
+      getText: () => serializeVeilConf(loadVeilConfig()),
+      applyText: (text) => {
+        const { config, errors } = parseVeilConf(text);
+        if (errors.length > 0) return { ok: false, errors };
+        saveVeilConfig(config);
+        applyLiveVeilConfig(config);
+        return { ok: true, errors: [], normalized: serializeVeilConf(config) };
+      },
+      resetDefaults: () => {
+        const cfg = resetVeilConfig();
+        applyLiveVeilConfig(cfg);
+        return serializeVeilConf(cfg);
+      },
+      exportFile: () => downloadVeilConf(loadVeilConfig()),
+      onClose: () => focusActive(),
+    });
+
     initBackdrop(saved.atmosphere, saved.motion);
     setBackdropCallback((atmosphere, motion) => {
       setBackdropOptions(atmosphere, motion);
     });
     applySettings(saved);
+    applyVeilConfigVars(loadVeilConfig());
     updateStatusBar();
 
     // Create initial tab with default shell.

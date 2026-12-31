@@ -3,10 +3,12 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::encoders::{EncoderKind, RgbFrame, encode_iterm2, encode_kitty, encode_rgb_frame};
 use super::platform::terminal_width;
+use super::util::run_cmd_timeout;
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
@@ -18,6 +20,7 @@ extern "C" fn handle_sigint(_sig: i32) {
 #[cfg(not(target_os = "windows"))]
 unsafe extern "C" {
     fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+    fn kill(pid: i32, sig: i32) -> i32;
 }
 
 #[cfg(target_os = "windows")]
@@ -143,25 +146,19 @@ fn parse_ppm_p6(bytes: &[u8]) -> Option<RgbFrame> {
     // Single whitespace byte after maxval.
     i += 1;
     let expected = w.checked_mul(h)?.checked_mul(3)?;
-    if bytes.len() < i + expected {
+    let end = i.checked_add(expected)?;
+    if bytes.len() < end {
         return None;
     }
     Some(RgbFrame {
         width: w,
         height: h,
-        data: bytes[i..i + expected].to_vec(),
+        data: bytes[i..end].to_vec(),
     })
 }
 
 fn ffmpeg_available() -> bool {
-    Command::new("ffmpeg")
-        .arg("-version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .stdin(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    run_cmd_timeout("ffmpeg", &["-version"], 1500, false).is_some()
 }
 
 fn decode_single_via_ffmpeg(path: &Path, w: usize, h: usize) -> Result<RgbFrame, String> {
@@ -314,6 +311,31 @@ pub fn run_media(req: &MediaRequest) -> Result<(), String> {
             return Err("Could not capture ffmpeg stdout stream".to_string());
         };
 
+        // On Unix (where glibc signal() defaults to SA_RESTART), a blocking read_exact on
+        // ffmpeg's stdout pipe would not abort on SIGINT. Terminate the child PID from a
+        // watcher thread so the pipe closes immediately and CursorGuard restores the cursor.
+        #[cfg(not(target_os = "windows"))]
+        let child_pid = child.id();
+        let done = Arc::new(AtomicBool::new(false));
+        #[cfg(not(target_os = "windows"))]
+        let watcher = {
+            let done_ref = Arc::clone(&done);
+            std::thread::spawn(move || {
+                while !done_ref.load(Ordering::Acquire) {
+                    if INTERRUPTED.load(Ordering::SeqCst) {
+                        if child_pid > 0 && child_pid <= i32::MAX as u32 {
+                            // SIGTERM = 15 on POSIX systems.
+                            unsafe {
+                                let _ = kill(child_pid as i32, 15);
+                            }
+                        }
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            })
+        };
+
         let mut buf = vec![0u8; frame_bytes];
         let mut rendered_any = false;
 
@@ -344,9 +366,14 @@ pub fn run_media(req: &MediaRequest) -> Result<(), String> {
             }
         }
 
+        // Stop and join the watcher BEFORE child.wait() so the PID cannot be recycled.
+        done.store(true, Ordering::Release);
+        #[cfg(not(target_os = "windows"))]
+        let _ = watcher.join();
+
         let _ = child.kill();
         let _ = child.wait();
-        if !rendered_any {
+        if !rendered_any && !INTERRUPTED.load(Ordering::SeqCst) {
             return Err(format!("No frames decoded from '{}'", path.display()));
         }
         loop_idx += 1;

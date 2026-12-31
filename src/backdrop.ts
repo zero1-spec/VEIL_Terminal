@@ -59,19 +59,44 @@ function ensureGrainPattern(context: CanvasRenderingContext2D): CanvasPattern | 
   return grainPattern;
 }
 
+let cachedGradients: CanvasGradient[] | null = null;
+let cachedGradKey = "";
+
+function ensureBlobGradients(
+  context: CanvasRenderingContext2D,
+  colors: { accent: Rgb; ping: Rgb }
+): CanvasGradient[] {
+  const key = `${cssW}x${cssH}|${atmosphere}|${colors.accent.join(",")}|${colors.ping.join(",")}`;
+  if (cachedGradients && cachedGradKey === key) return cachedGradients;
+  const strength = atmosphere / 10;
+  const maxR = Math.max(cssW, cssH) * 0.7;
+  const specs: Array<[number, Rgb, number]> = [
+    [maxR, colors.accent, 0.14 * strength],
+    [maxR * 0.9, colors.ping, 0.12 * strength],
+    [maxR * 0.75, colors.accent, 0.09 * strength],
+    [maxR * 0.7, colors.ping, 0.08 * strength],
+  ];
+  cachedGradients = specs.map(([r, rgb, alpha]) => {
+    const g = context.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`);
+    g.addColorStop(1, "rgba(0, 0, 0, 0)");
+    return g;
+  });
+  cachedGradKey = key;
+  return cachedGradients;
+}
+
 function drawBlob(
   context: CanvasRenderingContext2D,
   x: number,
   y: number,
-  r: number,
-  rgb: Rgb,
-  alpha: number
+  grad: CanvasGradient
 ): void {
-  const g = context.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`);
-  g.addColorStop(1, "rgba(0, 0, 0, 0)");
-  context.fillStyle = g;
-  context.fillRect(0, 0, cssW, cssH);
+  context.save();
+  context.translate(x, y);
+  context.fillStyle = grad;
+  context.fillRect(-x, -y, cssW, cssH);
+  context.restore();
 }
 
 function drawFrame(now: number): void {
@@ -100,45 +125,37 @@ function drawFrame(now: number): void {
 
   if (atmosphere <= 0) return;
 
-  const strength = atmosphere / 10;
-  const maxR = Math.max(cssW, cssH) * 0.7;
+  const grads = ensureBlobGradients(ctx, colors);
 
   // 4 slow, low-contrast aurora blobs so terminal text stays readable.
   drawBlob(
     ctx,
     cssW * (0.24 + 0.16 * Math.sin(phase * 0.65)),
     cssH * (0.28 + 0.16 * Math.cos(phase * 0.50)),
-    maxR,
-    colors.accent,
-    0.14 * strength
+    grads[0]
   );
   drawBlob(
     ctx,
     cssW * (0.76 + 0.15 * Math.cos(phase * 0.55)),
     cssH * (0.72 + 0.15 * Math.sin(phase * 0.75)),
-    maxR * 0.9,
-    colors.ping,
-    0.12 * strength
+    grads[1]
   );
   drawBlob(
     ctx,
     cssW * (0.68 + 0.18 * Math.sin(phase * 0.42 + 1.4)),
     cssH * (0.22 + 0.14 * Math.cos(phase * 0.60 + 0.8)),
-    maxR * 0.75,
-    colors.accent,
-    0.09 * strength
+    grads[2]
   );
   drawBlob(
     ctx,
     cssW * (0.22 + 0.14 * Math.cos(phase * 0.48 + 2.1)),
     cssH * (0.78 + 0.14 * Math.sin(phase * 0.52 + 1.1)),
-    maxR * 0.7,
-    colors.ping,
-    0.08 * strength
+    grads[3]
   );
 
   const pattern = ensureGrainPattern(ctx);
   if (pattern) {
+    const strength = atmosphere / 10;
     ctx.save();
     ctx.globalAlpha = 0.026 * strength;
     ctx.fillStyle = pattern;

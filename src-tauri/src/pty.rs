@@ -6,7 +6,8 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "windows")]
 use std::process::Command;
-use std::sync::{mpsc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
@@ -144,6 +145,42 @@ fn aliases_base_dir() -> Option<PathBuf> {
     veil_data_base_dir().map(|d| d.join("aliases"))
 }
 
+static SHIM_STAGE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn shim_stage_lock() -> &'static Mutex<()> {
+    SHIM_STAGE_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn atomic_copy_file(src: &Path, dst: &Path, executable: bool) -> std::io::Result<()> {
+    let parent = dst.parent().unwrap_or_else(|| Path::new("."));
+    let fname = dst
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".{fname}.tmp-{}-{seq}", std::process::id()));
+    if let Err(err) = std::fs::copy(src, &tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
+    #[cfg(unix)]
+    if executable {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(err) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(err);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = executable;
+    if let Err(err) = std::fs::rename(&tmp, dst) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
+    Ok(())
+}
+
 #[cfg(not(target_os = "windows"))]
 fn resolve_executable_bin_dir(src_bin: &Path) -> Option<PathBuf> {
     let tool_names = ["fastfetch", "veilclock", "veiltop", "veilwave"];
@@ -154,21 +191,21 @@ fn resolve_executable_bin_dir(src_bin: &Path) -> Option<PathBuf> {
     if all_exec {
         return Some(src_bin.to_path_buf());
     }
+    let _guard = shim_stage_lock().lock().unwrap_or_else(|e| e.into_inner());
     let dest = veil_data_base_dir()?.join("bin");
     std::fs::create_dir_all(&dest).ok()?;
     for name in tool_names {
         let src = src_bin.join(name);
         if src.exists() {
             let dst = dest.join(name);
-            let _ = std::fs::copy(&src, &dst);
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755));
+            let _ = atomic_copy_file(&src, &dst, true);
         }
     }
     Some(dest)
 }
 
 fn prepare_aliases_dir(src_aliases: &Path) -> Option<PathBuf> {
+    let _guard = shim_stage_lock().lock().unwrap_or_else(|e| e.into_inner());
     let dest = aliases_base_dir()?;
     std::fs::create_dir_all(&dest).ok()?;
     for name in ["htop", "cava", "peaclock", "neofetch"] {
@@ -182,17 +219,12 @@ fn prepare_aliases_dir(src_aliases: &Path) -> Option<PathBuf> {
             {
                 let cmd_src = src_aliases.join(format!("{name}.cmd"));
                 if cmd_src.exists() {
-                    let _ = std::fs::copy(&cmd_src, &cmd_dest);
+                    let _ = atomic_copy_file(&cmd_src, &cmd_dest, false);
                 }
             }
             let sh_src = src_aliases.join(name);
             if sh_src.exists() {
-                let _ = std::fs::copy(&sh_src, &sh_dest);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(&sh_dest, std::fs::Permissions::from_mode(0o755));
-                }
+                let _ = atomic_copy_file(&sh_src, &sh_dest, true);
             }
         }
     }

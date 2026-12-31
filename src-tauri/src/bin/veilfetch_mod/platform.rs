@@ -246,11 +246,9 @@ mod os {
                 });
             }
         }
-        if detailed && gpus.iter().any(|g| g.driver.is_none()) {
-            if let Some(out) = ps_query(
-                "Get-CimInstance Win32_VideoController | ForEach-Object { \"$($_.Name)|$($_.DriverVersion)|$([math]::Round($_.AdapterRAM/1MB))\" }",
-                800,
-            ) {
+        if detailed && gpus.iter().any(|g| g.driver.is_none() || g.vram_total_mib.is_none()) {
+            let script = r#"$vram = @{}; Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*' -ErrorAction SilentlyContinue | ForEach-Object { $n = $_.DriverDesc; $qw = $_.'HardwareInformation.qwMemorySize'; if ($n -and $null -ne $qw) { $b = 0; if ($qw -is [byte[]] -and $qw.Length -ge 8) { $b = [BitConverter]::ToUInt64($qw, 0) } elseif ($qw -is [uint64] -or $qw -is [int64] -or $qw -is [uint32] -or $qw -is [int32]) { $b = [uint64]$qw }; if ($b -gt 0) { $vram[$n.ToLower()] = [math]::Round($b/1MB) } } }; Get-CimInstance Win32_VideoController | ForEach-Object { $k = if ($_.Name) { $_.Name.ToLower() } else { '' }; $mb = if ($vram.ContainsKey($k)) { $vram[$k] } else { [math]::Round($_.AdapterRAM/1MB) }; "$($_.Name)|$($_.DriverVersion)|$mb" }"#;
+            if let Some(out) = ps_query(script, 900) {
                 for line in out.lines() {
                     let parts: Vec<&str> = line.split('|').map(|s| s.trim()).collect();
                     if parts.len() < 3 || parts[0].is_empty() {
