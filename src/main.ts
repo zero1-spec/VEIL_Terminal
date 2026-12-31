@@ -10,7 +10,7 @@ import {
   getNeighbourPane,
   closePane,
 } from "./layout";
-import { initTheme, cycleTheme, applyTheme, buildXtermTheme, getCurrentTheme, getTheme, THEME_ORDER } from "./themes";
+import { initTheme, cycleTheme, applyTheme, buildXtermTheme, getCurrentTheme, getTheme, setCustomAccent, THEME_ORDER } from "./themes";
 import { initBackdrop, setBackdropOptions, notifyBackdropThemeChange } from "./backdrop";
 import { createStatusBar } from "./statusbar";
 import { openSearch, isSearchOpen, setSearchHooks } from "./search";
@@ -22,12 +22,14 @@ import { openVeilCat, consumeCatPayload } from "./tools/veilcat";
 import { openVeilDiff, consumeDiffPayload } from "./tools/veildiff";
 import {
   openStickers,
+  closeStickers,
   isStickersOpen,
   setStickersOnClose,
   setStickerHooks,
 } from "./ui/stickers";
 import {
   openConfigEditor,
+  closeConfigEditor,
   isConfigEditorOpen,
   setConfigEditorCallbacks,
 } from "./ui/config-editor";
@@ -282,11 +284,53 @@ function updateStatusBar(): void {
 
 const activeTools = new Map<string, () => void>();
 
+function isGlobalModalOpen(): boolean {
+  return (
+    shellPicker !== null ||
+    isHelpOpen() ||
+    isPaletteOpen() ||
+    isSettingsOpen() ||
+    isSearchOpen() ||
+    isStickersOpen() ||
+    isConfigEditorOpen()
+  );
+}
+
+function openStickersModal(): void {
+  if (isConfigEditorOpen()) closeConfigEditor();
+  openStickers();
+}
+
+function openConfigEditorModal(): void {
+  if (isStickersOpen()) closeStickers();
+  openConfigEditor();
+}
+
 function launchToolInPane(pane: Pane, tool: string): void {
+  // Handle global modals before tearing down any active per-pane tool.
+  if (tool === "stickers") {
+    openStickersModal();
+    return;
+  }
+  if (tool === "config-editor") {
+    openConfigEditorModal();
+    return;
+  }
+  if (
+    tool !== "veilclock" &&
+    tool !== "veilwave" &&
+    tool !== "veiltop" &&
+    tool !== "veilmatrix" &&
+    tool !== "veilcat" &&
+    tool !== "veildiff"
+  ) {
+    pane.term.write(`\r\n\x1b[31m[veil] unknown launcher target: ${tool}\x1b[0m\r\n`);
+    return;
+  }
   activeTools.get(pane.id)?.();
   const onClose = () => {
     activeTools.delete(pane.id);
-    if (pane.opened && pane.container.isConnected) {
+    if (pane.opened && pane.container.isConnected && !isGlobalModalOpen()) {
       pane.term.focus();
     }
   };
@@ -302,12 +346,6 @@ function launchToolInPane(pane: Pane, tool: string): void {
     activeTools.set(pane.id, openVeilCat(pane.container, consumeCatPayload(), onClose));
   } else if (tool === "veildiff") {
     activeTools.set(pane.id, openVeilDiff(pane.container, consumeDiffPayload(), onClose));
-  } else if (tool === "stickers") {
-    openStickers();
-  } else if (tool === "config-editor") {
-    openConfigEditor();
-  } else {
-    pane.term.write(`\r\n\x1b[31m[veil] unknown launcher target: ${tool}\x1b[0m\r\n`);
   }
 }
 
@@ -440,7 +478,17 @@ function getActivePane(): Pane | null {
 }
 
 function focusActive(): void {
-  getActivePane()?.term.focus();
+  if (isGlobalModalOpen()) return;
+  const active = getActivePane();
+  if (!active) return;
+  if (activeTools.has(active.id)) {
+    const overlayEl = active.container.querySelector<HTMLElement>(".veil-tool-overlay");
+    if (overlayEl) {
+      overlayEl.focus();
+      return;
+    }
+  }
+  active.term.focus();
 }
 
 function switchToTab(tab: Tab): void {
@@ -477,14 +525,7 @@ setTabActions({
   goTo: (index) => {
     if (tabs[index]) switchToTab(tabs[index]);
   },
-  pickerOpen: () =>
-    shellPicker !== null ||
-    isHelpOpen() ||
-    isPaletteOpen() ||
-    isSettingsOpen() ||
-    isSearchOpen() ||
-    isStickersOpen() ||
-    isConfigEditorOpen(),
+  pickerOpen: () => isGlobalModalOpen(),
 });
 setHelpOnClose(() => focusActive());
 setPaletteOnClose(() => focusActive());
@@ -520,8 +561,8 @@ setPaletteCommands(() => {
     { id: "tool.veilmatrix", title: "veilmatrix (Digital Rain)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilmatrix"); } },
     { id: "tool.veilcat", title: "veilcat (Image / Sticker Viewer)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veilcat"); } },
     { id: "tool.veildiff", title: "veildiff (Diff Viewer)", hint: "tool", run: () => { const p = getActivePane(); if (p) launchToolInPane(p, "veildiff"); } },
-    { id: "tool.stickers", title: "Sticker Gallery (veilfetch)", hint: "tool", run: () => openStickers() },
-    { id: "config.editor", title: "Edit veil.conf", hint: "config", run: () => openConfigEditor() },
+    { id: "tool.stickers", title: "Sticker Gallery (veilfetch)", hint: "tool", run: () => openStickersModal() },
+    { id: "config.editor", title: "Edit veil.conf", hint: "config", run: () => openConfigEditorModal() },
     { id: "search.scrollback", title: "Search scrollback", hint: "Ctrl+Shift+H", run: () => openSearch() },
     { id: "help.show", title: "Show help", hint: "F1", run: () => toggleHelp() },
     { id: "settings.open", title: "Open settings", hint: "Ctrl+,", run: () => toggleSettings() },
@@ -946,7 +987,9 @@ window.addEventListener(
       event.code === "F1" &&
       event.type === "keydown" &&
       !event.repeat &&
-      !isSettingsOpen()
+      !isSettingsOpen() &&
+      !isStickersOpen() &&
+      !isConfigEditorOpen()
     ) {
       event.preventDefault();
       toggleHelp();
@@ -959,7 +1002,9 @@ window.addEventListener(
       !event.metaKey &&
       event.code === "Comma" &&
       event.type === "keydown" &&
-      !event.repeat
+      !event.repeat &&
+      !isStickersOpen() &&
+      !isConfigEditorOpen()
     ) {
       event.preventDefault();
       toggleSettings();
@@ -1343,10 +1388,12 @@ document.fonts.ready.then(async () => {
 
     const applyLiveVeilConfig = (cfg: VeilConfig): void => {
       applyVeilConfigVars(cfg);
+      setCustomAccent(cfg.accent === "none" ? null : cfg.accent);
       applyThemeByName(cfg.theme);
       tabs.forEach((t) => {
         t.panes.forEach((p) => {
           p.term.options.fontSize = cfg.font_size;
+          p.term.options.fontFamily = cfg.font_family;
           p.term.options.cursorStyle = cfg.cursor_style;
           p.term.options.cursorBlink = cfg.cursor_blink;
         });
@@ -1378,8 +1425,14 @@ document.fonts.ready.then(async () => {
       applyText: (text) => {
         const { config, errors } = parseVeilConf(text);
         if (errors.length > 0) return { ok: false, errors };
-        saveVeilConfig(config);
         applyLiveVeilConfig(config);
+        const savedOk = saveVeilConfig(config);
+        if (!savedOk) {
+          return {
+            ok: false,
+            errors: ["Applied live, but failed to persist veil.conf (storage unavailable or full)."],
+          };
+        }
         return { ok: true, errors: [], normalized: serializeVeilConf(config) };
       },
       resetDefaults: () => {
@@ -1387,7 +1440,18 @@ document.fonts.ready.then(async () => {
         applyLiveVeilConfig(cfg);
         return serializeVeilConf(cfg);
       },
-      exportFile: () => downloadVeilConf(loadVeilConfig()),
+      exportFile: (currentText) => {
+        if (typeof currentText === "string") {
+          const { config, errors } = parseVeilConf(currentText);
+          if (errors.length > 0) {
+            return { ok: false, error: `Fix errors before exporting: ${errors.join(" · ")}` };
+          }
+          downloadVeilConf(config);
+          return { ok: true };
+        }
+        downloadVeilConf(loadVeilConfig());
+        return { ok: true };
+      },
       onClose: () => focusActive(),
     });
 

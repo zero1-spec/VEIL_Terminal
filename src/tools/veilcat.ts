@@ -132,12 +132,12 @@ export function openVeilCat(
     img.className = "vcat-media";
     img.alt = label;
     img.onload = () => {
-      if (closed) return;
+      if (closed || !img.isConnected) return;
       currentDims = `${img.naturalWidth}×${img.naturalHeight}px`;
       applyScaleToContent();
     };
     img.onerror = () => {
-      if (closed) return;
+      if (closed || !img.isConnected) return;
       showDropPrompt(`Could not decode image: ${label}`);
     };
     img.src = src;
@@ -213,7 +213,11 @@ export function openVeilCat(
     ev.preventDefault();
     stage.classList.remove("drag-over");
     const file = ev.dataTransfer?.files?.[0];
-    if (file && file.type.startsWith("image/")) {
+    const isImage =
+      file &&
+      (file.type.startsWith("image/") ||
+        (!file.type && /\.(png|jpe?g|webp|svg)$/i.test(file.name)));
+    if (file && isImage) {
       showFile(file);
     } else if (file) {
       showDropPrompt(`Unsupported file type: ${file.type || file.name}`);

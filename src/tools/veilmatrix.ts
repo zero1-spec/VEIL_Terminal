@@ -101,7 +101,7 @@ export function openVeilMatrix(
     cachedAccent = readCss("--accent", "#b4befe");
     cachedBg = readCss("--bg", "#1e1e2e");
     cachedFg = readCss("--fg", "#cdd6f4");
-    if (paused && !closed) renderFrame(0);
+    if (!closed && (paused || !motionEnabled())) renderFrame(0);
   });
   themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
 
@@ -174,8 +174,9 @@ export function openVeilMatrix(
   };
 
   const resizeObs = new ResizeObserver(() => {
+    if (closed) return;
     syncSize();
-    if (paused) renderFrame(0);
+    if (paused || !motionEnabled()) renderFrame(0);
   });
   resizeObs.observe(canvasWrap);
 
@@ -272,7 +273,7 @@ export function openVeilMatrix(
   };
 
   const schedule = () => {
-    if (closed || paused || document.hidden) {
+    if (closed || paused || document.hidden || !motionEnabled()) {
       rafId = null;
       return;
     }
@@ -281,7 +282,7 @@ export function openVeilMatrix(
 
   const tick = (ts: number) => {
     if (closed) return;
-    if (paused || document.hidden) {
+    if (paused || document.hidden || !motionEnabled()) {
       rafId = null;
       lastTs = 0;
       return;
@@ -346,16 +347,16 @@ export function openVeilMatrix(
     if (k === "c" && !e.repeat) {
       colorMode = COLOR_MODES[(COLOR_MODES.indexOf(colorMode) + 1) % COLOR_MODES.length];
       updateHeader();
-      if (paused) renderFrame(0);
+      if (paused || !motionEnabled()) renderFrame(0);
     } else if (k === "m" && !e.repeat) {
       charset = CHARSETS[(CHARSETS.indexOf(charset) + 1) % CHARSETS.length];
       refreshCharsets();
       updateHeader();
-      if (paused) renderFrame(0);
+      if (paused || !motionEnabled()) renderFrame(0);
     } else if (k === "b" && !e.repeat) {
       boldGlow = !boldGlow;
       updateHeader();
-      if (paused) renderFrame(0);
+      if (paused || !motionEnabled()) renderFrame(0);
     } else if (e.code === "Space" && !e.repeat) {
       paused = !paused;
       pausedBadge.style.display = paused ? "block" : "none";
@@ -377,12 +378,12 @@ export function openVeilMatrix(
       density = Math.min(1.6, Math.round((density + 0.1) * 10) / 10);
       rebuildDrops(true);
       updateHeader();
-      if (paused) renderFrame(0);
+      if (paused || !motionEnabled()) renderFrame(0);
     } else if (e.code === "ArrowLeft") {
       density = Math.max(0.4, Math.round((density - 0.1) * 10) / 10);
       rebuildDrops(true);
       updateHeader();
-      if (paused) renderFrame(0);
+      if (paused || !motionEnabled()) renderFrame(0);
     }
   };
 

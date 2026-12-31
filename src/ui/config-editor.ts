@@ -4,7 +4,7 @@ export interface ConfigEditorCallbacks {
   getText: () => string;
   applyText: (text: string) => { ok: boolean; errors: string[]; normalized?: string };
   resetDefaults: () => string;
-  exportFile: () => void;
+  exportFile: (currentText?: string) => { ok: boolean; error?: string } | void;
   onClose?: () => void;
 }
 
@@ -105,7 +105,12 @@ export function openConfigEditor(): void {
   exportBtn.className = "sticker-btn";
   exportBtn.textContent = "Export veil.conf";
   exportBtn.addEventListener("click", () => {
-    cb.exportFile();
+    const res = cb.exportFile(textarea.value);
+    if (res && !res.ok) {
+      status.textContent = res.error ?? "Export failed.";
+      status.className = "conf-status err";
+      return;
+    }
     status.textContent = "Exported veil.conf.";
     status.className = "conf-status ok";
   });
@@ -180,5 +185,7 @@ export function openConfigEditor(): void {
     if (ev.target === backdrop) closeConfigEditor();
   });
 
-  requestAnimationFrame(() => textarea.focus());
+  requestAnimationFrame(() => {
+    if (overlay === backdrop) textarea.focus();
+  });
 }

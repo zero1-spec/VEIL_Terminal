@@ -286,13 +286,19 @@ export function saveCustomStickerLocal(
   ansi: string,
   name: string
 ): { saved: boolean; warning?: string } {
+  if (dataUrl.length > MAX_CUSTOM_DATA_URL_BYTES) {
+    return {
+      saved: false,
+      warning: "Image too large for browser storage (max ~250 KB after compression).",
+    };
+  }
+  let prevDataUrl: string | null = null;
+  let prevAnsi: string | null = null;
+  let prevName: string | null = null;
   try {
-    if (dataUrl.length > MAX_CUSTOM_DATA_URL_BYTES) {
-      return {
-        saved: false,
-        warning: "Image too large for browser storage (max ~250 KB after compression).",
-      };
-    }
+    prevDataUrl = localStorage.getItem(STORAGE_KEYS.customDataUrl);
+    prevAnsi = localStorage.getItem(STORAGE_KEYS.customAnsi);
+    prevName = localStorage.getItem(STORAGE_KEYS.customName);
     localStorage.setItem(STORAGE_KEYS.customDataUrl, dataUrl);
     if (ansi.length <= MAX_CUSTOM_DATA_URL_BYTES) {
       localStorage.setItem(STORAGE_KEYS.customAnsi, ansi);
@@ -303,6 +309,17 @@ export function saveCustomStickerLocal(
     setSelectedStickerId(CUSTOM_STICKER_ID);
     return { saved: true };
   } catch {
+    // Roll back partial writes so image/ansi/name stay consistent.
+    try {
+      if (prevDataUrl !== null) localStorage.setItem(STORAGE_KEYS.customDataUrl, prevDataUrl);
+      else localStorage.removeItem(STORAGE_KEYS.customDataUrl);
+      if (prevAnsi !== null) localStorage.setItem(STORAGE_KEYS.customAnsi, prevAnsi);
+      else localStorage.removeItem(STORAGE_KEYS.customAnsi);
+      if (prevName !== null) localStorage.setItem(STORAGE_KEYS.customName, prevName);
+      else localStorage.removeItem(STORAGE_KEYS.customName);
+    } catch {
+      // Ignore rollback errors.
+    }
     return {
       saved: false,
       warning: "Browser storage quota exceeded — sticker could not be saved locally.",
@@ -674,6 +691,7 @@ export function openStickers(): void {
   clearCustomBtn.addEventListener("click", async () => {
     clearCustomStickerLocal();
     await hooks.onCustomClear?.();
+    if (overlay !== backdrop) return;
     selectedId = getSelectedStickerId();
     statusMsg.textContent = "Removed custom sticker.";
     refresh();
@@ -697,7 +715,9 @@ export function openStickers(): void {
     statusMsg.textContent = "Processing sticker…";
     try {
       const delegated = await hooks.onCustomUpload?.(file);
+      if (overlay !== backdrop) return;
       const dataUrl = delegated?.dataUrl ?? (await readCompressedDataUrl(file));
+      if (overlay !== backdrop) return;
       const ansi = delegated?.ansi ?? "";
       const result = saveCustomStickerLocal(dataUrl, ansi, file.name);
       if (!result.saved) {
@@ -708,6 +728,7 @@ export function openStickers(): void {
       statusMsg.textContent = `Saved custom sticker: ${file.name}`;
       refresh();
     } catch (err) {
+      if (overlay !== backdrop) return;
       statusMsg.textContent = `Upload failed: ${err instanceof Error ? err.message : String(err)}`;
     }
   });
@@ -844,5 +865,7 @@ export function openStickers(): void {
     if (ev.target === backdrop) closeStickers();
   });
 
-  requestAnimationFrame(() => searchInput.focus());
+  requestAnimationFrame(() => {
+    if (overlay === backdrop) searchInput.focus();
+  });
 }

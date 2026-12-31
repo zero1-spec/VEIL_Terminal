@@ -381,7 +381,9 @@ export function openVeilDiff(
         taA.value = textA;
         taB.value = textB;
         render();
-        requestAnimationFrame(() => taA.focus());
+        requestAnimationFrame(() => {
+          if (!closed && editMode) taA.focus();
+        });
       } else {
         textA = taA.value;
         textB = taB.value;
@@ -396,8 +398,13 @@ export function openVeilDiff(
 
   render();
   overlay.addEventListener("keydown", onKey);
-  if (editMode) requestAnimationFrame(() => taA.focus());
-  else overlay.focus();
+  if (editMode) {
+    requestAnimationFrame(() => {
+      if (!closed && editMode) taA.focus();
+    });
+  } else {
+    overlay.focus();
+  }
 
   return cleanup;
 }

@@ -76,6 +76,7 @@ export function validateConfigValue<K extends keyof VeilConfig>(
   const trimmed = rawValue.trim();
   switch (key) {
     case "font_size": {
+      if (!trimmed) return { ok: false, error: "font_size must be a number (8–32)" };
       const n = Number(trimmed);
       if (!Number.isFinite(n)) return { ok: false, error: "font_size must be a number (8–32)" };
       return { ok: true, value: Math.round(clamp(n, 8, 32)) as VeilConfig[K] };
@@ -91,11 +92,13 @@ export function validateConfigValue<K extends keyof VeilConfig>(
       return { ok: true, value: b as VeilConfig[K] };
     }
     case "opacity": {
+      if (!trimmed) return { ok: false, error: "opacity must be a number (60–100)" };
       const n = Number(trimmed);
       if (!Number.isFinite(n)) return { ok: false, error: "opacity must be a number (60–100)" };
       return { ok: true, value: Math.round(clamp(n, 60, 100)) as VeilConfig[K] };
     }
     case "padding": {
+      if (!trimmed) return { ok: false, error: "padding must be a number (0–32)" };
       const n = Number(trimmed);
       if (!Number.isFinite(n)) return { ok: false, error: "padding must be a number (0–32)" };
       return { ok: true, value: Math.round(clamp(n, 0, 32)) as VeilConfig[K] };
@@ -232,6 +235,14 @@ export function saveVeilConfig(cfg: VeilConfig): boolean {
       localStorage.setItem("veil:customAccent", cfg.accent);
     } else {
       localStorage.removeItem("veil:customAccent");
+    }
+    // Keep cursor settings aligned with veil:settings so reloads match veil.conf.
+    const rawSettings = localStorage.getItem("veil:settings");
+    const parsedSettings = rawSettings ? JSON.parse(rawSettings) : {};
+    if (parsedSettings && typeof parsedSettings === "object" && !Array.isArray(parsedSettings)) {
+      parsedSettings.cursorStyle = cfg.cursor_style;
+      parsedSettings.cursorBlink = cfg.cursor_blink;
+      localStorage.setItem("veil:settings", JSON.stringify(parsedSettings));
     }
   } catch {
     ok = false;
