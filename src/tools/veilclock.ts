@@ -148,7 +148,10 @@ export function openVeilClock(
   render();
   const interval = window.setInterval(render, 100);
 
+  let closed = false;
   const cleanup = () => {
+    if (closed) return;
+    closed = true;
     window.clearInterval(interval);
     overlay.removeEventListener("keydown", onKey);
     overlay.remove();
@@ -158,18 +161,21 @@ export function openVeilClock(
   const onKey = (e: KeyboardEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (closed) return;
     const k = e.key.toLowerCase();
     if (k === "q" || e.code === "Escape") {
-      cleanup();
+      if (!e.repeat) cleanup();
       return;
     }
     if (k === "m") {
+      if (e.repeat) return;
       running = false;
       mode = mode === "clock" ? "timer" : mode === "timer" ? "stopwatch" : "clock";
       render();
       return;
     }
     if (e.code === "Space") {
+      if (e.repeat) return;
       if (mode !== "clock") {
         running = !running;
         lastTick = performance.now();
@@ -178,6 +184,7 @@ export function openVeilClock(
       return;
     }
     if (k === "r") {
+      if (e.repeat) return;
       running = false;
       if (mode === "timer") timerRemainingMs = 5 * 60 * 1000;
       if (mode === "stopwatch") swElapsedMs = 0;
@@ -185,11 +192,13 @@ export function openVeilClock(
       return;
     }
     if (k === "s") {
+      if (e.repeat) return;
       showSeconds = !showSeconds;
       render();
       return;
     }
     if (k === "h") {
+      if (e.repeat) return;
       use24h = !use24h;
       render();
       return;

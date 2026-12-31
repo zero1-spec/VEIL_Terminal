@@ -411,18 +411,32 @@ pub fn pty_spawn(
             pixel_height: 0,
         })
         .map_err(|err| err.to_string())?;
-    let child = pair
+    let mut child = pair
         .slave
         .spawn_command(cmd)
         .map_err(|err| err.to_string())?;
-    let writer = pair.master.take_writer().map_err(|err| err.to_string())?;
-    let reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|err| err.to_string())?;
+    // Drop the slave handle in the parent so Unix EOF fires as soon as the child exits.
+    drop(pair.slave);
+    let writer = match pair.master.take_writer() {
+        Ok(w) => w,
+        Err(err) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err.to_string());
+        }
+    };
+    let reader = match pair.master.try_clone_reader() {
+        Ok(r) => r,
+        Err(err) => {
+            drop(writer);
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(err.to_string());
+        }
+    };
 
-    spawn_output_thread(app, id.clone(), reader);
-
+    // Insert the session BEFORE spawning the output thread so an immediate EOF
+    // cannot run remove(&id) before insert(&id) and leave a dead session behind.
     state.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(
         id.clone(),
         PtySession {
@@ -431,6 +445,8 @@ pub fn pty_spawn(
             child,
         },
     );
+
+    spawn_output_thread(app, id.clone(), reader);
 
     Ok(id)
 }
@@ -466,8 +482,26 @@ fn spawn_output_thread(app: AppHandle, id: String, mut reader: Box<dyn Read + Se
         let mut eof = false;
 
         while !eof {
-            match rx.recv_timeout(Duration::from_millis(8)) {
-                Ok(chunk) => pending.extend_from_slice(&chunk),
+            let recv = if pending.is_empty() {
+                match rx.recv() {
+                    Ok(chunk) => Ok(chunk),
+                    Err(_) => Err(mpsc::RecvTimeoutError::Disconnected),
+                }
+            } else {
+                let wait = Duration::from_millis(8).saturating_sub(last_flush.elapsed());
+                if wait.is_zero() {
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                } else {
+                    rx.recv_timeout(wait)
+                }
+            };
+            match recv {
+                Ok(chunk) => {
+                    if pending.is_empty() {
+                        last_flush = Instant::now();
+                    }
+                    pending.extend_from_slice(&chunk);
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => eof = true,
             }

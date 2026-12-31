@@ -262,7 +262,9 @@ function launchToolInPane(pane: Pane, tool: string): void {
   activeTools.get(pane.id)?.();
   const onClose = () => {
     activeTools.delete(pane.id);
-    pane.term.focus();
+    if (pane.opened && pane.container.isConnected) {
+      pane.term.focus();
+    }
   };
   if (tool === "veilclock") {
     activeTools.set(pane.id, openVeilClock(pane.container, onClose));
@@ -414,15 +416,15 @@ function switchToTab(tab: Tab): void {
   });
   updateTabBar();
   requestAnimationFrame(() => {
-    const pane = getActivePane();
-    if (pane) {
-      pane.fit();
-      if (pane.ptyId !== null) {
-        invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
+    tab.panes.forEach((p) => {
+      if (!p.opened || p.container.clientWidth === 0 || p.container.clientHeight === 0) return;
+      p.fit();
+      if (p.ptyId !== null) {
+        invoke("pty_resize", { id: p.ptyId, cols: p.term.cols, rows: p.term.rows }).catch(console.error);
       }
-    }
-      focusActive();
     });
+    focusActive();
+  });
 }
 
 // Single source of truth: tabs.ts calls back into these.
@@ -527,6 +529,12 @@ async function spawnShellInPane(
       startupSettleTimer = null;
     }
   };
+  if (!pane.container.isConnected) {
+    unlistenOut();
+    unlistenExit();
+    clearStartupTimer();
+    return;
+  }
   pane.unlisten.push(unlistenOut, unlistenExit, clearStartupTimer);
 
   // Now spawn with the pre-assigned id.
@@ -540,6 +548,10 @@ async function spawnShellInPane(
       linuxAliases: settingsNow.linuxAliases,
       useVeilFastfetch: settingsNow.fastfetch.useVeilConfig,
     });
+    if (!pane.container.isConnected) {
+      invoke("pty_kill", { id }).catch(console.error);
+      return;
+    }
     pane.ptyId = id;
 
     // Forward keystrokes to the shell (dispose any prior listener first).
@@ -551,7 +563,9 @@ async function spawnShellInPane(
     });
     updateStatusBar();
   } catch (err) {
-    pane.term.write(`\x1b[2mfailed to start shell: ${err}\x1b[0m\r\n`);
+    if (pane.container.isConnected) {
+      pane.term.write(`\x1b[2mfailed to start shell: ${err}\x1b[0m\r\n`);
+    }
   }
 }
 
@@ -573,9 +587,11 @@ function closePaneById(tab: Tab, paneId: string): void {
   if (!pane) return;
   const result = closePane(tab, paneId);
   if (result === "tab-closed") return;
-  activeTools.get(pane.id)?.();
+  const stopTool = activeTools.get(pane.id);
+  activeTools.delete(pane.id);
   paneFolders.delete(pane.id);
   disposePane(pane);
+  stopTool?.();
   setActivePane(tab, tab.activePaneId!);
   const tabRef = tab;
   requestAnimationFrame(() => {
@@ -680,9 +696,11 @@ async function closeTab(tabId: string): Promise<void> {
   if (tabs.length === 0) {
     // No tabs left: kill pty and close the window.
     tab.panes.forEach((pane) => {
-      activeTools.get(pane.id)?.();
+      const stopTool = activeTools.get(pane.id);
+      activeTools.delete(pane.id);
       paneFolders.delete(pane.id);
       disposePane(pane);
+      stopTool?.();
     });
     tab.container.remove();
     invoke("win_close").catch(console.error);
@@ -693,9 +711,11 @@ async function closeTab(tabId: string): Promise<void> {
 
   // Otherwise: dispose pane (kills pty, cleans tool/listeners, removes container).
   tab.panes.forEach((pane) => {
-    activeTools.get(pane.id)?.();
+    const stopTool = activeTools.get(pane.id);
+    activeTools.delete(pane.id);
     paneFolders.delete(pane.id);
     disposePane(pane);
+    stopTool?.();
   });
   tab.container.remove();
 
@@ -706,16 +726,16 @@ async function closeTab(tabId: string): Promise<void> {
   nextTab.container.style.display = "block";
   setActivePane(nextTab, nextTab.activePaneId!);
   updateTabBar();
-  // Fit and pty_resize for the neighbour tab after layout update.
+  // Fit and pty_resize for all panes in the neighbour tab after layout update.
   requestAnimationFrame(() => {
-    const pane = nextTab.panes.get(nextTab.activePaneId!);
-    if (pane) {
-      pane.fit();
-      if (pane.ptyId !== null) {
-        invoke("pty_resize", { id: pane.ptyId, cols: pane.term.cols, rows: pane.term.rows }).catch(console.error);
+    nextTab.panes.forEach((p) => {
+      if (!p.opened || p.container.clientWidth === 0 || p.container.clientHeight === 0) return;
+      p.fit();
+      if (p.ptyId !== null) {
+        invoke("pty_resize", { id: p.ptyId, cols: p.term.cols, rows: p.term.rows }).catch(console.error);
       }
-      focusActive();
-    }
+    });
+    focusActive();
   });
 }
 
@@ -1003,10 +1023,12 @@ function splitActivePane(direction: "row" | "column"): void {
             invoke("pty_resize", { id: p.ptyId, cols: p.term.cols, rows: p.term.rows }).catch(console.error);
           }
         });
-      focusActive();
+        focusActive();
+      });
     });
-  });
-}
+  } else {
+    disposePane(newPane);
+  }
 }
 
 // Shell picker keyboard handling.
