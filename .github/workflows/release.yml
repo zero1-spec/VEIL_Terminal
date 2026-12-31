@@ -111,13 +111,43 @@ jobs:
           deb_dir="src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb"
           shopt -s nullglob
           debs=("$deb_dir"/*.deb)
-          test "${#debs[@]}" -ge 1
+          if [ "${#debs[@]}" -lt 1 ]; then
+            echo "::error::No .deb package found in $deb_dir" >&2
+            exit 1
+          fi
           for deb in "${debs[@]}"; do
             echo "=== Metadata: $deb ==="
             dpkg-deb -I "$deb"
             echo "=== Contents: $deb ==="
-            dpkg-deb -c "$deb"
-            dpkg-deb -c "$deb" | grep -E '^-rwxr.x..x.*/usr/bin/veilfetch$'
+            contents="$(dpkg-deb -c "$deb")"
+            printf '%s\n' "$contents"
+
+            if ! grep -Eq '^-rwxr.x..x[[:space:]].*[[:space:]](\./)?usr/bin/veil$' <<< "$contents"; then
+              echo "::error::Missing executable usr/bin/veil in $deb" >&2
+              exit 1
+            fi
+            if ! grep -Eq '^-rwxr.x..x[[:space:]].*[[:space:]](\./)?usr/bin/veilfetch$' <<< "$contents"; then
+              echo "::error::Missing executable usr/bin/veilfetch in $deb" >&2
+              exit 1
+            fi
+            if ! grep -Eiq '[[:space:]](\./)?usr/share/applications/veil\.desktop$' <<< "$contents"; then
+              echo "::error::Missing desktop entry usr/share/applications/Veil.desktop in $deb" >&2
+              exit 1
+            fi
+            for shim in \
+              resources/shims/bin/fastfetch \
+              resources/shims/bin/veilclock \
+              resources/shims/bin/veiltop \
+              resources/shims/bin/veilwave \
+              resources/shims/aliases/cava \
+              resources/shims/aliases/htop \
+              resources/shims/aliases/neofetch \
+              resources/shims/aliases/peaclock; do
+              if ! grep -Eiq "^-rwxr.x..x[[:space:]].*[[:space:]](\./)?usr/lib/veil/${shim}$" <<< "$contents"; then
+                echo "::error::Missing executable shim usr/lib/Veil/${shim} in $deb" >&2
+                exit 1
+              fi
+            done
           done
 
       - name: Generate Linux SHA-256 checksums
