@@ -1,7 +1,7 @@
 use std::env;
 use std::net::UdpSocket;
 
-use super::telemetry::{AudioTelemetry, BatteryTelemetry, GpuTelemetry, NetInterfaceTelemetry};
+use super::telemetry::GpuTelemetry;
 use super::util::run_cmd_timeout;
 
 /// Shared safe NVIDIA probe via `nvidia-smi` CSV query with a short timeout.
@@ -173,10 +173,6 @@ mod os {
         }
         let w = info.sr_window[2] - info.sr_window[0] + 1;
         if w > 0 { Some(w as usize) } else { None }
-    }
-
-    pub fn os_pretty_name() -> Option<String> {
-        None
     }
 
     pub fn init_system() -> Option<String> {
@@ -1276,5 +1272,7 @@ mod os {
 pub use os::{
     audio_info, battery_info, boot_mode, chassis_info, cpu_details_extra, detect_packages,
     disk_kind_hint, display_info, init_system, local_time_and_tz, mem_extra, network_interfaces,
-    os_pretty_name, probe_gpus, proc_thread_counts, shell_with_version, terminal_width,
+    probe_gpus, proc_thread_counts, shell_with_version, terminal_width,
 };
+#[cfg(not(target_os = "windows"))]
+pub use os::os_pretty_name;

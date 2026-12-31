@@ -347,7 +347,7 @@ pub fn load_config(path_override: Option<PathBuf>) -> (VeilfetchConfig, Option<P
     (VeilfetchConfig::default(), None)
 }
 
-pub const DEFAULT_JSONC_TEMPLATE: &str = r#"{
+pub const DEFAULT_JSONC_TEMPLATE: &str = r##"{
   // Display mode: "compact" | "detailed"
   "mode": "compact",
 
@@ -412,7 +412,7 @@ pub const DEFAULT_JSONC_TEMPLATE: &str = r#"{
     "colors",
   ],
 }
-"#;
+"##;
 
 pub fn init_default_config(target_override: Option<PathBuf>) -> Result<PathBuf, String> {
     let path = target_override

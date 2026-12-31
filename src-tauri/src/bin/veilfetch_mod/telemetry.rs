@@ -275,7 +275,7 @@ pub fn collect(
     let first_cpu = sys.cpus().first();
     let cpu_model = first_cpu.map(|c| c.brand().trim().to_string()).filter(|s| !s.is_empty());
     let freq_mhz = first_cpu.map(|c| c.frequency()).filter(|&f| f > 0);
-    let physical_cores = phys_from_proc.or_else(System::physical_core_count);
+    let physical_cores = phys_from_proc.or_else(|| sys.physical_core_count());
 
     let cpu = CpuTelemetry {
         model: cpu_model,

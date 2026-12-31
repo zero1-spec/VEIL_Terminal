@@ -87,11 +87,11 @@ pub fn run_cmd_timeout(
                     return None;
                 }
                 let out = String::from_utf8_lossy(&buf).into_owned();
-                if out.trim().is_empty() {
+                return if out.trim().is_empty() {
                     None
                 } else {
                     Some(out)
-                }
+                };
             }
             Ok(None) => {
                 if Instant::now() >= deadline {
