@@ -7,7 +7,16 @@ export type FastfetchLogo = "auto" | "none" | "debian" | "windows" | "arch" | "u
 export type FastfetchKeyStyle = "string" | "icon" | "both";
 export type FetchEngine = "veilfetch" | "fastfetch";
 export type VeilfetchLogo = "veil" | "debian" | "windows" | "small" | "none" | "custom";
-export type VeilfetchPosition = "left" | "top";
+export type VeilfetchPosition = "left" | "top" | "none";
+export type VeilfetchMode = "compact" | "detailed";
+export type VeilfetchIconStyle = "nerd" | "ascii" | "none";
+export type VeilfetchThemePreset =
+  | "catppuccin"
+  | "everforest"
+  | "gruvbox"
+  | "nord"
+  | "rose-pine"
+  | "tokyo-night";
 export type CustomLogoStyle = "image" | "art";
 export type CustomArtStyle = "colour" | "ascii" | "mono";
 
@@ -43,6 +52,36 @@ export const VEILFETCH_MODULES = [
   "os",
   "host",
   "kernel",
+  "time",
+  "uptime",
+  "packages",
+  "shell",
+  "desktop",
+  "terminal",
+  "theme",
+  "font",
+  "cpu",
+  "gpu",
+  "gpu_detail",
+  "memory",
+  "disk",
+  "storage",
+  "display",
+  "resolution",
+  "localip",
+  "network",
+  "audio",
+  "performance",
+  "battery",
+  "extra",
+  "colors",
+] as const;
+
+export const DEFAULT_VEILFETCH_MODULES: readonly VeilfetchModule[] = [
+  "os",
+  "host",
+  "kernel",
+  "time",
   "uptime",
   "packages",
   "shell",
@@ -53,21 +92,27 @@ export const VEILFETCH_MODULES = [
   "cpu",
   "gpu",
   "memory",
-  "disk",
+  "storage",
+  "display",
+  "network",
+  "audio",
+  "performance",
   "battery",
-  "localip",
-  "resolution",
+  "extra",
   "colors",
-] as const;
+];
 
 export type VeilfetchModule = (typeof VEILFETCH_MODULES)[number];
 
 export interface VeilfetchSettings {
+  mode: VeilfetchMode;
   logo: VeilfetchLogo;
   position: VeilfetchPosition;
   modules: VeilfetchModule[];
   separator: string;
   keyStyle: FastfetchKeyStyle;
+  iconStyle: VeilfetchIconStyle;
+  themePreset: VeilfetchThemePreset;
   followTheme: boolean;
   customLogo: CustomLogoOptions;
 }
@@ -113,11 +158,14 @@ export interface VeilSettings {
 }
 
 export const DEFAULT_VEILFETCH: VeilfetchSettings = {
+  mode: "compact",
   logo: "veil",
   position: "left",
-  modules: [...VEILFETCH_MODULES],
+  modules: [...DEFAULT_VEILFETCH_MODULES],
   separator: " -> ",
   keyStyle: "string",
+  iconStyle: "none",
+  themePreset: "catppuccin",
   followTheme: true,
   customLogo: { ...DEFAULT_CUSTOM_LOGO },
 };
@@ -232,11 +280,19 @@ export function loadSettings(): VeilSettings {
       fetchEngine,
       runAtStartup,
       veilfetch: {
+        mode: vfRaw.mode === "detailed" ? "detailed" : "compact",
         logo: vfLogo,
-        position: vfRaw.position === "top" ? "top" : "left",
+        position: vfRaw.position === "top" || vfRaw.position === "none" ? vfRaw.position : "left",
         modules: filterModules(vfRaw.modules, VEILFETCH_MODULES, DEFAULT_VEILFETCH.modules),
         separator: typeof vfRaw.separator === "string" ? vfRaw.separator : DEFAULT_VEILFETCH.separator,
         keyStyle: readKeyStyle(vfRaw.keyStyle),
+        iconStyle:
+          vfRaw.iconStyle === "nerd" || vfRaw.iconStyle === "ascii" ? vfRaw.iconStyle : "none",
+        themePreset: (
+          ["catppuccin", "everforest", "gruvbox", "nord", "rose-pine", "tokyo-night"] as const
+        ).includes(vfRaw.themePreset as VeilfetchThemePreset)
+          ? (vfRaw.themePreset as VeilfetchThemePreset)
+          : DEFAULT_VEILFETCH.themePreset,
         followTheme: vfRaw.followTheme !== false,
         customLogo,
       },
@@ -327,6 +383,25 @@ export function setThemeHandlers(h: ThemeHandlers): void {
 
 export function setFastfetchActions(a: FastfetchActions): void {
   settingsCallbacks.fastfetchActions = a;
+}
+
+export function buildVeilfetchJsoncPreset(vf: VeilfetchSettings): string {
+  const lines = [
+    "{",
+    '  // Display mode: "compact" | "detailed"',
+    `  "mode": ${JSON.stringify(vf.mode)},`,
+    `  "themePreset": ${JSON.stringify(vf.themePreset)},`,
+    `  "followTheme": ${vf.followTheme},`,
+    `  "logo": ${JSON.stringify(vf.logo)},`,
+    `  "position": ${JSON.stringify(vf.position)},`,
+    `  "separator": ${JSON.stringify(vf.separator)},`,
+    `  "keyStyle": ${JSON.stringify(vf.keyStyle)},`,
+    `  "iconStyle": ${JSON.stringify(vf.iconStyle)},`,
+    `  "modules": ${JSON.stringify(vf.modules, null, 2).replace(/\n/g, "\n  ")},`,
+    "}",
+    "",
+  ];
+  return lines.join("\n");
 }
 
 export function applySettings(s: VeilSettings): void {

@@ -279,12 +279,15 @@ function syncVeilfetchConfig(vf: VeilfetchSettings): void {
   const t = getTheme(getCurrentTheme());
   const fontSize = parseInt(localStorage.getItem("veil:fontSize") ?? "", 10);
   const cfg = {
+    mode: vf.mode,
     logo: vf.logo,
     position: vf.position,
     modules: vf.modules,
     separator: vf.separator,
     keyStyle: vf.keyStyle,
+    iconStyle: vf.iconStyle,
     followTheme: vf.followTheme,
+    themePreset: t?.name ?? vf.themePreset,
     theme: t
       ? {
           name: t.name,

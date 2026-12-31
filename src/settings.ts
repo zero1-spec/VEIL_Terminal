@@ -4,13 +4,18 @@ import {
   loadSettings,
   saveSettings,
   applySettings,
+  buildVeilfetchJsoncPreset,
   settingsCallbacks,
+  DEFAULT_VEILFETCH,
+  DEFAULT_VEILFETCH_MODULES,
   VEILFETCH_MODULES,
   FASTFETCH_MODULES,
   type CursorStyle,
   type FastfetchLogo,
   type FastfetchKeyStyle,
   type VeilfetchLogo,
+  type VeilfetchMode,
+  type VeilfetchIconStyle,
   type VeilfetchPosition,
   type CustomLogoStyle,
   type CustomArtStyle,
@@ -267,6 +272,8 @@ function openSettings(): void {
     sel.value = handlers.get();
     sel.addEventListener("change", () => {
       handlers.set(sel.value);
+      current.veilfetch.themePreset = sel.value as typeof current.veilfetch.themePreset;
+      saveSettings(current);
       settingsCallbacks.fastfetchSync?.(current.fastfetch);
     });
     row.appendChild(sel);
@@ -398,12 +405,35 @@ function openSettings(): void {
       });
   });
 
+  // Display mode & icon style (veilfetch)
+  const modeRow = makeRow("Mode / icons");
+  const modeSelect = makeSelect([
+    ["compact", "compact"],
+    ["detailed", "detailed"],
+  ]);
+  modeSelect.addEventListener("change", () => {
+    current.veilfetch.mode = modeSelect.value as VeilfetchMode;
+    commit();
+  });
+  const iconStyleSelect = makeSelect([
+    ["none", "icons: none"],
+    ["ascii", "icons: ascii"],
+    ["nerd", "icons: nerd"],
+  ]);
+  iconStyleSelect.addEventListener("change", () => {
+    current.veilfetch.iconStyle = iconStyleSelect.value as VeilfetchIconStyle;
+    commit();
+  });
+  modeRow.row.append(modeSelect, iconStyleSelect);
+  box.appendChild(modeRow.row);
+
   // Logo & position
   const logoRow = makeRow("Logo / position");
   const logoSelect = makeSelect();
   const posSelect = makeSelect([
     ["left", "left"],
     ["top", "top"],
+    ["none", "none"],
   ]);
   posSelect.addEventListener("change", () => {
     current.veilfetch.position = posSelect.value as VeilfetchPosition;
@@ -618,6 +648,34 @@ function openSettings(): void {
   });
   box.appendChild(modGrid);
 
+  const presetRow = document.createElement("div");
+  Object.assign(presetRow.style, { display: "flex", gap: "8px", flexWrap: "wrap" });
+  const exportPresetBtn = makeButton("Export veilfetch.jsonc");
+  exportPresetBtn.addEventListener("click", () => {
+    const jsonc = buildVeilfetchJsoncPreset(current.veilfetch);
+    const blob = new Blob([jsonc], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "veilfetch.jsonc";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  const resetVfBtn = makeButton("Reset veilfetch preset");
+  resetVfBtn.addEventListener("click", () => {
+    current.veilfetch = {
+      ...DEFAULT_VEILFETCH,
+      modules: [...DEFAULT_VEILFETCH_MODULES],
+      customLogo: { ...current.veilfetch.customLogo },
+    };
+    syncSystemInfoUI();
+    commit();
+  });
+  presetRow.append(exportPresetBtn, resetVfBtn);
+  box.appendChild(presetRow);
+
   const engineModeCtrl = createToggleControl("Follow Veil theme", current.veilfetch.followTheme, (v) => {
     if (current.fetchEngine === "veilfetch") current.veilfetch.followTheme = v;
     else current.fastfetch.useVeilConfig = v;
@@ -646,6 +704,10 @@ function openSettings(): void {
       logoSelect.appendChild(opt);
     }
     logoSelect.value = isVf ? current.veilfetch.logo : current.fastfetch.logo;
+    modeRow.row.style.display = isVf ? "flex" : "none";
+    modeSelect.value = current.veilfetch.mode;
+    iconStyleSelect.value = current.veilfetch.iconStyle;
+    presetRow.style.display = isVf ? "flex" : "none";
     posSelect.style.display = isVf ? "block" : "none";
     posSelect.value = current.veilfetch.position;
     customBox.style.display = logoSelect.value === "custom" ? "flex" : "none";
