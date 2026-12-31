@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,34 +70,58 @@ if (explicitTarget) {
   cargoArgs.push("--target", explicitTarget);
 }
 
-console.log(`[prepare-sidecar] Building veilfetch for ${targetTriple}...`);
-const build = spawnSync("cargo", cargoArgs, {
-  cwd: rootDir,
-  stdio: "inherit",
-});
-if (build.error) {
-  console.error(`[prepare-sidecar] Failed to run cargo: ${build.error.message}`);
-  process.exit(1);
-}
-if (build.status !== 0) {
-  process.exit(build.status ?? 1);
-}
-
 const sourceBinary = explicitTarget
   ? path.join(tauriDir, "target", explicitTarget, "release", `veilfetch${exeSuffix}`)
   : path.join(tauriDir, "target", "release", `veilfetch${exeSuffix}`);
 
-if (!existsSync(sourceBinary)) {
-  console.error(`[prepare-sidecar] Built binary not found: ${sourceBinary}`);
-  process.exit(1);
-}
-
 mkdirSync(binariesDir, { recursive: true });
 const destBinary = path.join(binariesDir, `veilfetch-${targetTriple}${exeSuffix}`);
-copyFileSync(sourceBinary, destBinary);
+let createdPlaceholder = false;
 
-if (!isWindowsTarget && process.platform !== "win32") {
-  chmodSync(destBinary, 0o755);
+try {
+  // tauri_build::build() in build.rs asserts that externalBin exists even when
+  // compiling only the veilfetch binary from the same Cargo package.
+  if (!existsSync(destBinary)) {
+    writeFileSync(destBinary, "");
+    createdPlaceholder = true;
+  }
+
+  console.log(`[prepare-sidecar] Building veilfetch for ${targetTriple}...`);
+  const build = spawnSync("cargo", cargoArgs, {
+    cwd: rootDir,
+    stdio: "inherit",
+  });
+  if (build.error) {
+    throw new Error(`Failed to run cargo: ${build.error.message}`);
+  }
+  if (build.status !== 0) {
+    const err = new Error(`cargo build exited with status ${build.status ?? 1}`);
+    err.exitCode = build.status ?? 1;
+    throw err;
+  }
+
+  if (!existsSync(sourceBinary)) {
+    throw new Error(`Built binary not found: ${sourceBinary}`);
+  }
+  if (statSync(sourceBinary).size === 0) {
+    throw new Error(`Built binary is empty: ${sourceBinary}`);
+  }
+
+  copyFileSync(sourceBinary, destBinary);
+
+  if (!isWindowsTarget && process.platform !== "win32") {
+    chmodSync(destBinary, 0o755);
+  }
+
+  console.log(`[prepare-sidecar] Copied ${sourceBinary} -> ${destBinary}`);
+} catch (err) {
+  if (createdPlaceholder && existsSync(destBinary)) {
+    try {
+      unlinkSync(destBinary);
+    } catch {
+      // Ignore cleanup error so the original failure is preserved.
+    }
+  }
+  console.error(`[prepare-sidecar] ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(typeof err?.exitCode === "number" ? err.exitCode : 1);
 }
-
-console.log(`[prepare-sidecar] Copied ${sourceBinary} -> ${destBinary}`);
